@@ -76,12 +76,16 @@ object ToolNames {
     /** Assessor: tarefas, plano e revisão (mudar sempre pede o sim). */
     const val ASSESSOR_LER = "assessor_ler"
     const val ASSESSOR_MUDAR = "assessor_mudar"
-    val ADVISOR_READ_FUNCS = listOf("tarefas_listar", "planejar", "revisao_semana", "metas_listar", "habitos_ver", "contas_listar", "gastos_resumo")
+    /** Contatos do celular: ler pede o sim (dá para liberar na aba Ferramentas). */
+    const val CONTATOS = "contatos"
+    val CONTACT_FUNCS = listOf("contatos_buscar")
+    val ADVISOR_READ_FUNCS = listOf("tarefas_listar", "planejar", "revisao_semana", "metas_listar", "habitos_ver", "contas_listar", "gastos_resumo",
+        "rascunho_mensagem", "comparar_opcoes", "datas_proximas")
     val ADVISOR_WRITE_FUNCS = listOf("tarefa_criar", "tarefa_atualizar", "tarefa_apagar", "meta_salvar", "habito_salvar", "habito_marcar",
-        "conta_salvar", "conta_pagar", "gasto_registrar", "assessor_apagar")
+        "conta_salvar", "conta_pagar", "gasto_registrar", "assessor_apagar", "data_salvar", "data_apagar")
     const val CLIMA = "clima"
     const val YOUTUBE = "youtube"
-    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, CELULAR_LER, CELULAR_MUDAR, ASSESSOR_LER, ASSESSOR_MUDAR, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
+    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, CELULAR_LER, CELULAR_MUDAR, ASSESSOR_LER, ASSESSOR_MUDAR, CONTATOS, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
     val QUOTE_FUNCS = listOf("cotacao_moedas", "indicadores_brasil", "cotacao_acoes")
 
     /** Grupos que nunca ficam liberados: cada uso espera o Permitir. */
@@ -101,6 +105,7 @@ object ToolNames {
         in QUOTE_FUNCS -> COTACOES
         "ler_anexo" -> ANEXOS
         in ADVISOR_READ_FUNCS -> ASSESSOR_LER
+        in CONTACT_FUNCS -> CONTATOS
         in ADVISOR_WRITE_FUNCS -> ASSESSOR_MUDAR
         in PHONE_READ_FUNCS -> CELULAR_LER
         in PHONE_WRITE_FUNCS -> CELULAR_MUDAR
@@ -143,6 +148,13 @@ object ToolNames {
         "conta_pagar" -> "Marcar conta como paga"
         "gasto_registrar" -> "Registrar gasto"
         "assessor_apagar" -> "Apagar do Assessor"
+        "rascunho_mensagem" -> "Rascunho de mensagem"
+        "comparar_opcoes" -> "Comparar opções"
+        "datas_proximas" -> "Datas importantes"
+        "data_salvar" -> "Salvar data importante"
+        "data_apagar" -> "Apagar data importante"
+        "contatos_buscar" -> "Buscar nos contatos"
+        CONTATOS -> "Contatos do celular"
         CELULAR_LER -> "Celular: ver agenda e lembretes"
         CELULAR_MUDAR -> "Celular: criar lembretes, alarmes e compromissos"
         "agenda_ver" -> "Ver a agenda"
@@ -206,7 +218,8 @@ object ToolNames {
         GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
         GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
         ASSESSOR_LER -> "Vê tarefas, plano e revisão da semana, metas, hábitos, contas a vencer e o resumo dos gastos."
-        ASSESSOR_MUDAR -> "Cria e muda tarefas, metas, hábitos, contas (com lembrete antes do vencimento) e gastos. Cada mudança espera o seu sim."
+        ASSESSOR_MUDAR -> "Cria e muda tarefas, metas, hábitos, contas (com lembrete antes do vencimento), gastos e datas importantes. Cada mudança espera o seu sim."
+        CONTATOS -> "Procura um contato do celular pelo nome (telefone, e-mail e aniversário). Precisa permitir os contatos na aba Celular."
         CELULAR_LER -> "Lê os compromissos da agenda do celular e os lembretes do ChatCode (precisa permitir a agenda na aba Celular)."
         CELULAR_MUDAR -> "Cria e apaga lembretes com notificação, alarmes e timers no relógio e compromissos na agenda. Cada um espera o seu sim."
         CLIMA -> "Tempo agora e previsão de até 16 dias de qualquer cidade, pela Open-Meteo (grátis)."
@@ -231,6 +244,7 @@ object ToolNames {
         CLIMA to ToolPolicy.LIBERADA,
         CELULAR_LER to ToolPolicy.LIBERADA,
         ASSESSOR_LER to ToolPolicy.LIBERADA,
+        CONTATOS to ToolPolicy.PERGUNTAR,
         ASSESSOR_MUDAR to ToolPolicy.PERGUNTAR,
         CELULAR_MUDAR to ToolPolicy.PERGUNTAR,
         YOUTUBE to ToolPolicy.LIBERADA,
@@ -328,7 +342,7 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
         instructions = ASSESSOR_INSTRUCOES,
         tools = setOf(ToolNames.ASSESSOR_LER, ToolNames.ASSESSOR_MUDAR, ToolNames.CELULAR_LER, ToolNames.CELULAR_MUDAR, ToolNames.CLIMA,
             ToolNames.MEMORIA, ToolNames.PASTAS_LER, ToolNames.PASTAS_MUDAR, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA,
-            ToolNames.CALCULADORA, ToolNames.COTACOES, ToolNames.ANEXOS),
+            ToolNames.CALCULADORA, ToolNames.COTACOES, ToolNames.ANEXOS, ToolNames.CONTATOS),
         temperature = 0.5, builtIn = true
     ),
     Agent(

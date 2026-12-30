@@ -519,6 +519,7 @@ private fun AssistantMessage(vm: ChatViewModel, msg: ChatMessage, agent: Agent?,
         Spacer(Modifier.height(8.dp))
         if (msg.reasoning.isNotBlank()) { ThoughtBox(msg.reasoning); Spacer(Modifier.height(8.dp)) }
         ToolList(msg.tools)
+        msg.tools.filter { it.name == "rascunho_mensagem" && it.status == "ok" }.forEach { DraftCard(it) }
         if (msg.error) {
             Text(msg.text, style = MaterialTheme.typography.bodyLarge, color = Palette.Danger)
             Spacer(Modifier.height(6.dp))
@@ -537,6 +538,46 @@ private fun AssistantMessage(vm: ChatViewModel, msg: ChatMessage, agent: Agent?,
                 if (isLast) SmallAction(Icons.Filled.Refresh, "Gerar de novo") { vm.regenerate() }
             }
         }
+    }
+}
+
+/** Rascunho de mensagem feito pelo agente: a pessoa copia ou compartilha. O app nunca envia sozinho. */
+@Composable
+private fun DraftCard(r: ToolRecord) {
+    val o = runCatching { org.json.JSONObject(r.arguments) }.getOrNull() ?: return
+    val text = o.optString("texto").trim().ifBlank { return }
+    val to = o.optString("para").trim()
+    val channel = o.optString("canal").lowercase()
+    val subject = o.optString("assunto").trim()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Surface)
+            .padding(12.dp).testTag("rascunho")
+    ) {
+        Text(
+            "Rascunho" + (if (to.isNotBlank()) " para $to" else "") + when { channel.startsWith("e") -> " (e-mail)"; channel == "sms" -> " (SMS)"; channel.startsWith("w") -> " (WhatsApp)"; else -> "" },
+            style = MaterialTheme.typography.labelLarge, color = Palette.TextMuted
+        )
+        if (subject.isNotBlank()) Text("Assunto: $subject", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(4.dp))
+        SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("rascunho_texto")) }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                clipboard.setText(AnnotatedString(text))
+                Toast.makeText(context, "Rascunho copiado", Toast.LENGTH_SHORT).show()
+            }, modifier = Modifier.testTag("copiar_rascunho")) { Text("Copiar") }
+            OutlinedButton(onClick = {
+                val intent = if (channel.startsWith("e") && to.contains("@"))
+                    android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + android.net.Uri.encode(to)))
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, subject).putExtra(android.content.Intent.EXTRA_TEXT, text)
+                else android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                    .apply { if (subject.isNotBlank()) putExtra(android.content.Intent.EXTRA_SUBJECT, subject) }
+                runCatching { context.startActivity(android.content.Intent.createChooser(intent, "Enviar com")) }
+            }, modifier = Modifier.testTag("compartilhar_rascunho")) { Text("Compartilhar") }
+        }
+        Text("Nada foi enviado: você manda se quiser.", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
     }
 }
 

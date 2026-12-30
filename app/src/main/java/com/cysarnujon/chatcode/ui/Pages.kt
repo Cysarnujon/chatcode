@@ -886,6 +886,7 @@ private fun PhonePage(vm: ChatViewModel, onBack: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val t = tick
     val calendarOk = p.hasPermission(context, android.Manifest.permission.READ_CALENDAR) && p.hasPermission(context, android.Manifest.permission.WRITE_CALENDAR)
     val notifyOk = p.canNotify(context)
+    val contactsOk = p.hasPermission(context, android.Manifest.permission.READ_CONTACTS)
     val exactOk = p.canExact(context)
     PageScaffold("Celular", onBack) {
         ScrollBody {
@@ -899,6 +900,15 @@ private fun PhonePage(vm: ChatViewModel, onBack: () -> Unit) {
                 Text(if (calendarOk) "Permitida" else "Ainda não permitida", color = if (calendarOk) Palette.Success else Palette.TextMuted, modifier = Modifier.testTag("estado_agenda"))
                 if (!calendarOk) PrimaryButton("Permitir agenda", Modifier.testTag("permitir_agenda")) {
                     ask.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+                }
+            }
+            SectionCard {
+                Text("Contatos", style = MaterialTheme.typography.titleSmall)
+                Text("O Assessor procura telefone, e-mail e aniversário de um contato e lembra os aniversários. Só lê, nunca muda nem manda nada.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+                Text(if (contactsOk) "Permitidos" else "Ainda não permitidos", color = if (contactsOk) Palette.Success else Palette.TextMuted, modifier = Modifier.testTag("estado_contatos"))
+                if (!contactsOk) PrimaryButton("Permitir contatos", Modifier.testTag("permitir_contatos")) {
+                    ask.launch(arrayOf(android.Manifest.permission.READ_CONTACTS))
                 }
             }
             SectionCard {

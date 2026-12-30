@@ -61,6 +61,7 @@ object TimeText {
             "diario" -> { d -> d.plusDays(1) }
             "semanal" -> { d -> d.plusWeeks(1) }
             "mensal" -> { d -> d.plusMonths(1) }
+            "anual" -> { d -> d.plusYears(1) }
             "dias_uteis" -> { d -> var n = d.plusDays(1); while (n.dayOfWeek == DayOfWeek.SATURDAY || n.dayOfWeek == DayOfWeek.SUNDAY) n = n.plusDays(1); n }
             else -> return null
         }
@@ -75,7 +76,7 @@ object TimeText {
 class PhoneTools(private val phone: () -> PhoneActions?, private val now: () -> Long = { System.currentTimeMillis() }) {
     private fun err(msg: String) = JSONObject().put("erro", msg).toString()
     private val unavailable = "Essa função só funciona no celular."
-    private val repeats = setOf("nenhum", "diario", "semanal", "mensal", "dias_uteis")
+    private val repeats = setOf("nenhum", "diario", "semanal", "mensal", "anual", "dias_uteis")
 
     fun createReminder(args: JSONObject): String {
         val p = phone() ?: return err(unavailable)

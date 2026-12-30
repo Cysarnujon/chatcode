@@ -92,14 +92,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val advisorStore = com.cysarnujon.chatcode.data.FileAdvisorStore(java.io.File(app.filesDir, "assessor.json"))
     val advisor = com.cysarnujon.chatcode.core.AdvisorTools(advisorStore, { phone })
     val advisorLife = com.cysarnujon.chatcode.core.AdvisorLife(advisorStore, { phone })
+    val advisorPeople = com.cysarnujon.chatcode.core.AdvisorPeople(advisorStore, { contacts }, { phone })
+    private val contacts by lazy { com.cysarnujon.chatcode.data.AndroidContacts(getApplication()) }
     /** Nome da tarefa, meta, hábito, conta ou gasto pelo id, para o pedido de permissão. */
-    fun advisorItemName(id: String): String? = advisor.titleOf(id) ?: advisorLife.nameOf(id)
+    fun advisorItemName(id: String): String? = advisor.titleOf(id) ?: advisorLife.nameOf(id) ?: advisorPeople.nameOf(id)
     private val toolkit = Toolkit(
         builtin, github, notes, com.cysarnujon.chatcode.core.Quotes(),
         com.cysarnujon.chatcode.core.Weather(), com.cysarnujon.chatcode.core.YoutubeTranscript(),
         com.cysarnujon.chatcode.core.PhoneTools({ phone }),
         advisor,
         advisorLife,
+        advisorPeople,
         attachments = {
             currentConversation()?.messages.orEmpty().mapNotNull { m -> m.fileName?.let { n -> m.fileText?.let { n to it } } }
         }

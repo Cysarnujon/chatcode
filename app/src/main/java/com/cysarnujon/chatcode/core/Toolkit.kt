@@ -14,6 +14,7 @@ class Toolkit(
     private val phone: PhoneTools? = null,
     private val advisor: AdvisorTools? = null,
     private val life: AdvisorLife? = null,
+    private val people: AdvisorPeople? = null,
     /** Arquivos anexados na conversa atual: nome e texto. */
     private val attachments: () -> List<Pair<String, String>> = { emptyList() },
     private val saveMemory: (String) -> String
@@ -366,6 +367,31 @@ class Toolkit(
             out += ToolSpec("assessor_apagar", "Apaga uma meta, um hábito, uma conta (e o lembrete dela) ou um gasto. A pessoa precisa aprovar.",
                 schema(Triple("tipo", "string", "meta, habito, conta ou gasto"), Triple("id", "string", "O id"))) { args -> life.delete(args) }
         }
+        if (people != null && on(ToolNames.ASSESSOR_LER)) {
+            out += ToolSpec("rascunho_mensagem", "Escreve um rascunho de mensagem (WhatsApp, e-mail, SMS) que aparece na conversa com os botões Copiar e Compartilhar. Não envia nada.",
+                schema(Triple("texto", "string", "O texto pronto da mensagem, no tom da pessoa"), Triple("para", "string", "Para quem (nome, telefone ou e-mail)"),
+                    Triple("canal", "string", "whatsapp (padrão), email, sms ou outro"), Triple("assunto", "string", "Assunto, se for e-mail"), required = listOf("texto"))) { args -> people.draft(args) }
+            out += ToolSpec("comparar_opcoes", "Compara opções com uma matriz de decisão: notas de 0 a 10 por critério, com pesos de 1 a 5. Devolve o ranking e uma tabela. Pesquise antes os dados de cada opção.",
+                JSONObject().put("type", "object").put("properties", JSONObject()
+                    .put("opcoes", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Nomes das opções"))
+                    .put("criterios", JSONObject().put("type", "array").put("description", "Critérios com peso").put("items", JSONObject().put("type", "object")
+                        .put("properties", JSONObject().put("nome", JSONObject().put("type", "string")).put("peso", JSONObject().put("type", "number")))))
+                    .put("notas", JSONObject().put("type", "object").put("description", "Para cada opção, a lista de notas de 0 a 10 na ordem dos critérios, por exemplo {\"A\": [8, 6]}")))
+                    .put("required", JSONArray().put("opcoes").put("criterios").put("notas"))) { args -> people.compare(args) }
+            out += ToolSpec("datas_proximas", "Mostra aniversários e datas importantes dos próximos dias (das datas guardadas e dos contatos, se permitidos).",
+                schema(Triple("dias", "integer", "Quantos dias à frente (padrão 30)"), required = listOf())) { args -> people.upcoming(args) }
+        }
+        if (people != null && on(ToolNames.CONTATOS)) {
+            out += ToolSpec("contatos_buscar", "Procura um contato do celular pelo nome: telefones, e-mails e aniversário.",
+                schema(Triple("nome", "string", "Nome ou parte do nome"))) { args -> people.searchContacts(args) }
+        }
+        if (people != null && on(ToolNames.ASSESSOR_MUDAR)) {
+            out += ToolSpec("data_salvar", "Guarda uma data importante (aniversário, casamento, outra) com lembrete todo ano. Sem id cria, com id muda. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "Id para mudar (vazio para criar)"), Triple("nome", "string", "De quem ou do quê, por exemplo Mãe"), Triple("data", "string", "Dia e mês, como 15/03 ou 15/03/1960"),
+                    Triple("tipo", "string", "aniversario (padrão), casamento ou outro"), Triple("lembrar_dias_antes", "integer", "Quantos dias antes avisar (padrão 1)"),
+                    Triple("hora_do_lembrete", "string", "Hora do aviso (padrão 09:00)"), Triple("notas", "string", "Ideias de presente ou observações"), required = listOf())) { args -> people.saveDate(args) }
+            out += ToolSpec("data_apagar", "Apaga uma data importante e o lembrete dela. A pessoa precisa aprovar.", schema(Triple("id", "string", "O id"))) { args -> people.deleteDate(args) }
+        }
         if (advisor != null && on(ToolNames.ASSESSOR_MUDAR)) {
             out += ToolSpec(
                 "tarefa_criar", "Cria uma tarefa com prioridade e prazo. A pessoa precisa aprovar.",
@@ -553,6 +579,10 @@ fun permissionPreview(name: String, argsJson: String, taskTitle: (String) -> Str
     if (name == "gasto_registrar") return@runCatching "Gasto: " + o.optString("descricao") + "\nValor: " + o.optString("valor") +
         "\nCategoria: " + o.optString("categoria").ifBlank { "Outros" } + "\nDia: " + o.optString("data").ifBlank { "hoje" }
     if (name == "assessor_apagar") return@runCatching "Apagar " + o.optString("tipo") + ": " + (item() ?: "")
+    if (name == "data_salvar") return@runCatching (item()?.let { "Mudar a data: $it\n" } ?: "Nova data importante\n") +
+        fields("nome" to "De quem", "data" to "Data", "tipo" to "Tipo", "notas" to "Notas") +
+        "\nLembrete todo ano " + o.optInt("lembrar_dias_antes", 1) + " dia(s) antes, às " + o.optString("hora_do_lembrete").ifBlank { "09:00" }
+    if (name == "data_apagar") return@runCatching "Apagar a data: " + (item() ?: "")
     if (name == "lembrete_criar") return@runCatching "Lembrete: " + o.optString("texto") + "\nQuando: " + o.optString("quando").replace('T', ' ') +
         o.optString("repetir").takeIf { it.isNotBlank() && it != "nenhum" }?.let { "\nRepete: $it" }.orEmpty()
     if (name == "agenda_criar") return@runCatching "Compromisso: " + o.optString("titulo") + "\nInício: " + o.optString("inicio").replace('T', ' ') +
@@ -657,6 +687,8 @@ fun advisorWorkflow(toolNames: Set<String>, nowIso: String): String {
     return "\n\nTarefas do Assessor: agora é $nowIso. Para montar o plano do dia ou da semana, chame planejar antes e use só os compromissos e horários livres que ele devolver. " +
         "Para mudar, concluir ou apagar uma tarefa, pegue o id com tarefas_listar. Para a revisão da semana, chame revisao_semana. " +
         "Para mudar metas, hábitos ou contas, pegue o id com metas_listar, habitos_ver ou contas_listar. Valores em reais, como 129,90. " +
+        "Para escrever uma mensagem para alguém, use rascunho_mensagem: ela aparece com Copiar e Compartilhar, e quem envia é a pessoa. " +
+        "Para comparar opções, pesquise os dados de cada uma em pelo menos duas fontes, use comparar_opcoes e cite os links. " +
         "Os dados das tarefas ficam só no celular. Cada criação, mudança ou exclusão espera o Permitir da pessoa."
 }
 
