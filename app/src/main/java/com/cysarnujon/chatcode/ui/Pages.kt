@@ -802,8 +802,15 @@ private fun GithubPage(vm: ChatViewModel, onBack: () -> Unit) {
             SectionCard {
                 Text("Repositório padrão (opcional)", style = MaterialTheme.typography.titleSmall)
                 Text("Usado quando você não diz o repositório na conversa.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
-                Field(repo, { repo = it }, "dono/nome", placeholder = "Cysarnujon/chatcode")
-                PrimaryButton("Salvar repositório") { vm.saveGithubRepo(repo); vm.notice = "Repositório padrão salvo." }
+                Field(repo, { repo = it }, "dono/nome ou link do repositório", Modifier.testTag("campo_repositorio"), placeholder = "Cysarnujon/chatcode")
+                PrimaryButton("Salvar repositório", Modifier.testTag("salvar_repositorio")) {
+                    if (vm.saveGithubRepo(repo)) {
+                        repo = vm.githubRepo
+                        vm.notice = if (repo.isBlank()) "Repositório padrão apagado." else "Repositório padrão salvo: $repo"
+                    } else {
+                        vm.notice = "Não reconheci o repositório. Use dono/nome ou o link do GitHub."
+                    }
+                }
             }
         }
     }

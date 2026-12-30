@@ -7,6 +7,7 @@ import com.cysarnujon.chatcode.core.ToolNames
 import com.cysarnujon.chatcode.core.ToolPolicy
 import com.cysarnujon.chatcode.core.Toolkit
 import java.util.Base64
+import kotlinx.coroutines.asCoroutineDispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -101,5 +102,45 @@ class GithubVoicesTest {
         assertTrue(parts.first().length <= 220)
         assertEquals(text.replace(" ", ""), parts.joinToString("").replace(" ", ""))
         assertEquals(30, GeminiVoices.VOICES.size)
+    }
+}
+
+class CorrecoesDaVersao103Test {
+    @org.junit.Test fun aceitaUrlOuDonoNome() {
+        assertEquals("Cysarnujon/chat", GithubClient.normalizeRepo("https://github.com/Cysarnujon/chat"))
+        assertEquals("Cysarnujon/chat", GithubClient.normalizeRepo("https://github.com/Cysarnujon/chat.git"))
+        assertEquals("Cysarnujon/chatcode", GithubClient.normalizeRepo("https://www.github.com/Cysarnujon/chatcode/tree/main/app"))
+        assertEquals("Cysarnujon/chatcode", GithubClient.normalizeRepo("github.com/Cysarnujon/chatcode/"))
+        assertEquals("Cysarnujon/chatcode", GithubClient.normalizeRepo(" Cysarnujon/chatcode "))
+        assertEquals(null, GithubClient.normalizeRepo("so-um-nome"))
+    }
+
+    @org.junit.Test fun ferramentasRodamForaDaLinhaQueChamou() {
+        val server = MockWebServer(); server.start()
+        try {
+            val call = """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"teste","arguments":"{}"}}]}}]}"""
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: $call\n\ndata: [DONE]\n\n"))
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"))
+            val principal = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "linha-principal-falsa") }
+            var toolThread = ""
+            val spec = com.cysarnujon.chatcode.core.ToolSpec("teste", "t", com.cysarnujon.chatcode.core.schema()) {
+                toolThread = Thread.currentThread().name; "{}"
+            }
+            kotlinx.coroutines.runBlocking(principal.asCoroutineDispatcher()) {
+                com.cysarnujon.chatcode.core.AgentRunner(com.cysarnujon.chatcode.core.LlmClient()).run(
+                    com.cysarnujon.chatcode.core.Endpoint(server.url("/v1").toString(), null), "m", "",
+                    listOf(com.cysarnujon.chatcode.core.HistoryItem("user", "oi")), listOf(spec), null,
+                    needsPermission = { false }, askPermission = { true }, onUpdate = {}
+                )
+            }
+            principal.shutdown()
+            assertTrue("a ferramenta rodou em $toolThread", toolThread.isNotBlank() && toolThread != "linha-principal-falsa")
+        } finally { server.shutdown() }
+    }
+
+    @org.junit.Test fun erroSemMensagemAindaExplica() {
+        val msg = com.cysarnujon.chatcode.core.AgentRunner.describeError(IllegalStateException())
+        assertEquals("IllegalStateException", msg)
     }
 }

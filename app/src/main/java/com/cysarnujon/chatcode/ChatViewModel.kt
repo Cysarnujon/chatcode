@@ -88,7 +88,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // GitHub
     var githubLogin by mutableStateOf<String?>(null); private set
-    var githubRepo by mutableStateOf(store.githubDefaultRepo); private set
+    var githubRepo by mutableStateOf(GithubClient.normalizeRepo(store.githubDefaultRepo) ?: ""); private set
     var githubHasToken by mutableStateOf(store.githubToken != null); private set
 
     /** Chamado quando uma resposta termina (usado pela chamada de voz). */
@@ -274,7 +274,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val system = Toolkit.buildSystemPrompt(
                 agent, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
                 specs.map { it.name }.toSet(), helpers
-            )
+            ) + githubNote(specs.map { it.name }.toSet())
             var finalText = ""
             try {
                 val result = runner.run(
@@ -329,7 +329,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val system = Toolkit.buildSystemPrompt(
             helper, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
             specs.map { it.name }.toSet(), emptyList()
-        )
+        ) + githubNote(specs.map { it.name }.toSet())
         val r = runner.run(
             Endpoint(p.baseUrl, store.getKey(p.id)), m, system, listOf(HistoryItem("user", task)), specs,
             helper.temperature,
@@ -477,7 +477,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         githubLogin = null
     }
 
-    fun saveGithubRepo(repo: String) { githubRepo = repo.trim(); store.githubDefaultRepo = repo }
+    /** Aceita dono/nome ou a URL inteira; devolve false se não reconhecer. */
+    fun saveGithubRepo(repo: String): Boolean {
+        if (repo.isBlank()) { githubRepo = ""; store.githubDefaultRepo = ""; return true }
+        val clean = GithubClient.normalizeRepo(repo) ?: return false
+        githubRepo = clean; store.githubDefaultRepo = clean
+        return true
+    }
+
+    private fun githubNote(toolNames: Set<String>): String {
+        if (toolNames.none { it.startsWith("github_") }) return ""
+        return if (store.githubToken != null) {
+            "\n\nGitHub: o token da pessoa já está salvo no app" +
+                (githubLogin?.let { " (conta $it)" } ?: "") +
+                " e as ferramentas github_ já usam ele sozinhas; não peça token. " +
+                (if (githubRepo.isNotBlank()) "Repositório padrão: $githubRepo. " else "") +
+                "Se uma ferramenta der erro, conte à pessoa a mensagem de erro exata."
+        } else {
+            "\n\nGitHub: ainda não há token salvo. Se precisar do GitHub, peça para a pessoa colar o token no menu lateral, aba GitHub."
+        }
+    }
 
     suspend fun testGithub(): Result<String> = withContext(Dispatchers.IO) { github.whoAmI() }
         .also { r -> r.onSuccess { githubLogin = it } }

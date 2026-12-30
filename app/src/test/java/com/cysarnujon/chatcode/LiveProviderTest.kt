@@ -115,3 +115,13 @@ class LiveGithubTest {
         assertTrue(out.optString("conteudo").contains("ChatCode"))
     }
 }
+
+class LiveGithubListaTest {
+    @org.junit.Test fun listaRepositoriosComTokenDeVerdade() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val out = JSONObject(com.cysarnujon.chatcode.core.GithubClient({ token }).listRepos())
+        println("GitHub listar: ${out.toString().take(300)}")
+        assertTrue(out.toString(), out.optJSONArray("repositorios")?.toString()?.contains("chatcode") == true)
+    }
+}

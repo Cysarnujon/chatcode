@@ -81,6 +81,8 @@ jobs:
           gradle-version: "8.9"
       - name: Rodar os testes de tela
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TEST_TOKEN: ${{ github.token }}
         with:
           api-level: 34
           target: google_apis
@@ -88,7 +90,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: gradle connectedDebugAndroidTest --stacktrace
+          script: gradle connectedDebugAndroidTest --stacktrace -Pandroid.testInstrumentationRunnerArguments.githubToken=$GH_TEST_TOKEN
       - name: Relatório dos testes de tela
         if: always()
         uses: actions/upload-artifact@v4

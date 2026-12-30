@@ -16,7 +16,6 @@ class GithubClient(
     private val api: String = "https://api.github.com"
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
-    private val repoRe = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
     private fun err(msg: String) = JSONObject().put("erro", msg).toString()
 
@@ -44,10 +43,23 @@ class GithubClient(
         else -> err("Erro $code do GitHub. ${LlmClient.shortDetail(body)}")
     }
 
+    companion object {
+        private val ownerName = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+        private val fromUrl = Regex("github\\.com[/:]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", RegexOption.IGNORE_CASE)
+
+        /** Aceita "dono/nome" ou a URL inteira do repositório e devolve "dono/nome" (ou null). */
+        fun normalizeRepo(raw: String): String? {
+            val t = raw.trim().trim('/')
+            if (t.isEmpty()) return null
+            fromUrl.find(t)?.let { m -> return m.groupValues[1] + "/" + m.groupValues[2].removeSuffix(".git") }
+            val clean = t.removeSuffix(".git")
+            return clean.takeIf { ownerName.matches(it) }
+        }
+    }
+
     fun resolveRepo(args: JSONObject): String? {
-        val raw = args.optString("repositorio").ifBlank { args.optString("repo") }.ifBlank { defaultRepo() }
-        val clean = raw.trim().removePrefix("https://").removePrefix("github.com/").trim('/').removeSuffix(".git")
-        return clean.takeIf { repoRe.matches(it) }
+        val raw = args.optString("repositorio").ifBlank { args.optString("repo") }
+        return normalizeRepo(raw) ?: normalizeRepo(defaultRepo())
     }
 
     private fun encPath(path: String) = path.trim().trim('/').split('/').joinToString("/") {
@@ -62,12 +74,18 @@ class GithubClient(
     }
 
     fun listRepos(): String {
-        val (code, body) = request("/user/repos?per_page=60&sort=updated")
-        if (code != 200) return failure(code, body)
-        val arr = JSONArray(body)
-        return JSONObject().put("repositorios", JSONArray().apply {
-            for (i in 0 until arr.length()) {
-                val r = arr.getJSONObject(i)
+        var (code, body) = request("/user/repos?per_page=100&sort=updated")
+        var arr: JSONArray? = if (code == 200) JSONArray(body) else null
+        if (code == 403) {
+            // Tokens de aplicativo (como o do GitHub Actions) só veem os repositórios da instalação.
+            val (c2, b2) = request("/installation/repositories?per_page=100")
+            if (c2 == 200) { code = 200; arr = JSONObject(b2).optJSONArray("repositories") }
+        }
+        val list = arr
+        if (code != 200 || list == null) return failure(code, body)
+        return JSONObject().put("total", list.length()).put("repositorios", JSONArray().apply {
+            for (i in 0 until list.length()) {
+                val r = list.getJSONObject(i)
                 put(
                     JSONObject().put("nome", r.optString("full_name")).put("privado", r.optBoolean("private"))
                         .put("ramo_padrao", r.optString("default_branch")).put("descricao", r.optString("description"))

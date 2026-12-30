@@ -619,6 +619,7 @@ private fun ToolRow(r: ToolRecord) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.Surface)
             .clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("ferramenta:${r.name}:${r.status}")
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(icon, color = color, modifier = Modifier.width(18.dp), fontWeight = FontWeight.Bold)
@@ -630,6 +631,10 @@ private fun ToolRow(r: ToolRecord) {
                 },
                 style = MaterialTheme.typography.labelSmall, color = Palette.TextFaint
             )
+        }
+        val errorText = if (r.status == "erro") runCatching { org.json.JSONObject(r.result).optString("erro") }.getOrDefault("") else ""
+        if (errorText.isNotBlank()) {
+            Text(errorText, style = MaterialTheme.typography.bodySmall, color = Palette.Danger, modifier = Modifier.testTag("erro_ferramenta"))
         }
         if (!open) {
             val summary = toolSummary(r)

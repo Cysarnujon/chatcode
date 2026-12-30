@@ -1,0 +1,104 @@
+package com.cysarnujon.chatcode
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.cysarnujon.chatcode.core.DEFAULT_PROVIDERS
+import com.cysarnujon.chatcode.core.Provider
+import com.cysarnujon.chatcode.data.Store
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Conversa de verdade no app usando o GitHub com um token real: um modelo falso
+ * (servidor no próprio emulador) pede as ferramentas do GitHub, e o app chama o
+ * GitHub de verdade com o token salvo, como acontece no celular.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class GithubNaConversaTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private lateinit var server: MockWebServer
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    private fun sse(vararg events: JSONObject) = MockResponse()
+        .setHeader("Content-Type", "text/event-stream")
+        .setBody(events.joinToString("") { "data: $it\n\n" } + "data: [DONE]\n\n")
+
+    private fun toolCall(index: Int, id: String, name: String, args: JSONObject) = JSONObject().put(
+        "choices", JSONArray().put(
+            JSONObject().put(
+                "delta", JSONObject().put(
+                    "tool_calls", JSONArray().put(
+                        JSONObject().put("index", index).put("id", id)
+                            .put("function", JSONObject().put("name", name).put("arguments", args.toString()))
+                    )
+                )
+            )
+        )
+    )
+
+    @Before fun setUp() {
+        val token = InstrumentationRegistry.getArguments().getString("githubToken").orEmpty()
+        assumeTrue("Sem token do GitHub para o teste", token.isNotBlank())
+        server = MockWebServer(); server.start()
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        ctx.getSharedPreferences("chatcode", 0).edit().clear().commit()
+        java.io.File(ctx.filesDir, "conversas.json").delete()
+        val store = Store(ctx)
+        val fake = Provider("teste_local", "Modelo de teste", server.url("/v1").toString().trimEnd('/'), listOf("falso"))
+        store.saveProviders(DEFAULT_PROVIDERS + fake)
+        store.activeProviderId = fake.id
+        store.activeModel = "falso"
+        store.activeAgentId = "principal"
+        store.githubToken = token
+        store.githubDefaultRepo = "https://github.com/Cysarnujon/chatcode"
+    }
+
+    @After fun tearDown() {
+        scenario?.close()
+        if (::server.isInitialized) server.shutdown()
+    }
+
+    @Test fun agenteListaRepositoriosELeArquivoComOTokenSalvo() {
+        server.enqueue(
+            sse(
+                toolCall(0, "c1", "github_listar_repositorios", JSONObject()),
+                toolCall(1, "c2", "github_ler_arquivo", JSONObject().put("caminho", "README.md"))
+            )
+        )
+        server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Pronto, li o GitHub."))))))
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Liste meus repositórios e leia o README")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
+
+        rule.onNodeWithTag("ferramenta:github_listar_repositorios:ok", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("ferramenta:github_ler_arquivo:ok", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("resposta_assistente").assertExists()
+
+        // O que o app devolveu ao modelo veio do GitHub de verdade.
+        val first = server.takeRequest()
+        assertTrue(JSONObject(first.body.readUtf8()).getJSONArray("messages").getJSONObject(0).getString("content").contains("token da pessoa já está salvo"))
+        val second = server.takeRequest().body.readUtf8()
+        assertTrue("faltou a lista de repositórios: $second", second.contains("chatcode"))
+        assertTrue("faltou o README: ${second.take(500)}", second.contains("App Android de chat com agentes"))
+    }
+}

@@ -52,6 +52,16 @@ class AgentRunner(private val client: LlmClient) {
             return arr
         }
 
+        /** Texto do erro, mesmo quando a exceção não tem mensagem. */
+        fun describeError(e: Throwable): String {
+            val msg = e.message?.takeIf { it.isNotBlank() }
+            return when (e) {
+                is java.net.UnknownHostException -> "Sem internet (não achei o servidor)."
+                is java.net.SocketTimeoutException -> "O servidor demorou demais para responder."
+                else -> msg?.let { "${e.javaClass.simpleName}: $it" } ?: e.javaClass.simpleName
+            }
+        }
+
         /** O provedor recusou porque não aceita ferramentas? */
         fun looksLikeToolsUnsupported(e: ApiException): Boolean {
             if (e.code !in setOf(400, 404, 405, 415, 422, 500, 501)) return false
@@ -155,11 +165,12 @@ class AgentRunner(private val client: LlmClient) {
                         records += ToolRecord(call.name, prettyArgs, "", "rodando")
                         publish()
                         val out = try {
-                            spec.run(args)
+                            // Ferramentas usam internet: nunca na linha principal (o Android bloqueia).
+                            withContext(Dispatchers.IO) { spec.run(args) }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            JSONObject().put("erro", e.message ?: "Falhou").toString()
+                            JSONObject().put("erro", describeError(e)).toString()
                         }
                         output = out
                         val failed = runCatching { JSONObject(out).has("erro") }.getOrDefault(false)
