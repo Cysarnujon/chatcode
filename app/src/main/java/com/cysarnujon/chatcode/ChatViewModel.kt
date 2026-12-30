@@ -58,6 +58,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     })
     private val toolkit = Toolkit(
         builtin, github, notes, com.cysarnujon.chatcode.core.Quotes(),
+        com.cysarnujon.chatcode.core.Weather(), com.cysarnujon.chatcode.core.YoutubeTranscript(),
         attachments = {
             currentConversation()?.messages.orEmpty().mapNotNull { m -> m.fileName?.let { n -> m.fileText?.let { n to it } } }
         }

@@ -9,6 +9,8 @@ class Toolkit(
     private val github: GithubClient? = null,
     private val notes: NotesTools? = null,
     private val quotes: Quotes? = null,
+    private val weather: Weather? = null,
+    private val youtube: YoutubeTranscript? = null,
     /** Arquivos anexados na conversa atual: nome e texto. */
     private val attachments: () -> List<Pair<String, String>> = { emptyList() },
     private val saveMemory: (String) -> String
@@ -307,6 +309,14 @@ class Toolkit(
                 schema(Triple("codigos", "string", "Códigos separados por vírgula"))
             ) { args -> quotes.stocks(args) }
         }
+        if (weather != null && on(ToolNames.CLIMA)) out += ToolSpec(
+            "previsao_do_tempo", "Tempo agora e previsão (mínima, máxima, chuva, UV, nascer e pôr do sol) de uma cidade.",
+            schema(Triple("cidade", "string", "Cidade, de preferência com o estado: Curitiba, PR"), Triple("dias", "integer", "Dias de previsão (1 a 16; padrão 3)"), required = listOf("cidade"))
+        ) { args -> weather.forecast(args) }
+        if (youtube != null && on(ToolNames.YOUTUBE)) out += ToolSpec(
+            "transcricao_youtube", "Lê a transcrição (legendas) de um vídeo do YouTube pelo link, com o tempo de cada trecho. Use para resumir ou responder sobre o vídeo.",
+            schema(Triple("video", "string", "Link do vídeo ou o código dele"), Triple("idioma", "string", "Idioma preferido (padrão pt)"), required = listOf("video"))
+        ) { args -> youtube.transcript(args) }
         if (on(ToolNames.ANEXOS)) {
             out += ToolSpec(
                 "ler_anexo", "Lê um arquivo anexado nesta conversa, por partes de $ATTACH_CHUNK caracteres.",

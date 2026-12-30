@@ -97,6 +97,18 @@ class Store(context: Context) {
             }
             prefs.edit().putInt("versao_ferramentas", 4).putString("agentes", Codec.encodeAgents(list)).apply()
         }
+        // Versão 5 (1.0.12): clima e YouTube.
+        if (prefs.getInt("versao_ferramentas", 1) < 5) {
+            list = list.map { a ->
+                when {
+                    !a.builtIn -> a
+                    a.id == "principal" -> a.copy(tools = a.tools + setOf(ToolNames.CLIMA, ToolNames.YOUTUBE))
+                    a.id == "pesquisa" || a.id == "estudos" -> a.copy(tools = a.tools + ToolNames.YOUTUBE)
+                    else -> a
+                }
+            }
+            prefs.edit().putInt("versao_ferramentas", 5).putString("agentes", Codec.encodeAgents(list)).apply()
+        }
         return list
     }
 

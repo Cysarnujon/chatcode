@@ -117,4 +117,26 @@ class AnexosECotacoesTest {
         rule.onNodeWithTag("ferramenta:indicadores_brasil:ok", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("ferramenta:cotacao_moedas:ok", useUnmergedTree = true).assertExists()
     }
+
+    @Test fun climaENoticiaDoYoutubeNaConversa() {
+        server.enqueue(sse(
+            toolCall(0, "c1", "previsao_do_tempo", JSONObject().put("cidade", "Curitiba, PR").put("dias", 2)),
+            toolCall(1, "c2", "transcricao_youtube", JSONObject().put("video", "https://www.youtube.com/watch?v=jNQXAC9IVRw"))
+        ))
+        server.enqueue(answer("Pronto."))
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Como vai estar o tempo em Curitiba?")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 90_000)
+        server.takeRequest()
+        val msgs = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("messages")
+        val sent = (0 until msgs.length()).joinToString("\n") { msgs.getJSONObject(it).optString("content") }
+        android.util.Log.i("ChatCodeTeste", "YouTube no emulador: " + sent.substringAfterLast("tool: ", sent.takeLast(600)).take(600))
+        assertTrue(sent.takeLast(1500), sent.contains("Curitiba, Paraná") && sent.contains("previsao"))
+        rule.onNodeWithTag("ferramenta:previsao_do_tempo:ok", useUnmergedTree = true).assertExists()
+        // O YouTube costuma bloquear servidores de nuvem; aqui só conferimos que a ferramenta rodou e respondeu algo.
+        assertTrue(rule.onAllNodes(hasTestTag("ferramenta:transcricao_youtube:ok").or(hasTestTag("ferramenta:transcricao_youtube:erro")), useUnmergedTree = true)
+            .fetchSemanticsNodes().isNotEmpty())
+    }
 }
+

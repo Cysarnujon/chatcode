@@ -206,3 +206,22 @@ class LiveCotacoesTest {
         assertTrue(petr.toString(), petr.getJSONArray("cotacoes").getJSONObject(0).optDouble("preco") > 0)
     }
 }
+
+class LiveClimaEYoutubeTest {
+    private fun online() = org.junit.Assume.assumeTrue(System.getProperty("semInternet") != "true")
+    @org.junit.Test fun climaDeVerdade() {
+        online()
+        val o = JSONObject(com.cysarnujon.chatcode.core.Weather().forecast(JSONObject().put("cidade", "São Paulo, SP").put("dias", 2)))
+        println("Clima: ${o.toString().take(400)}")
+        assertTrue(o.toString(), o.optString("cidade").startsWith("São Paulo") && o.getJSONArray("previsao").length() == 2)
+    }
+    @org.junit.Test fun youtubeDeVerdade() {
+        online()
+        // Vídeo antigo e muito conhecido, com legendas em inglês.
+        val o = JSONObject(com.cysarnujon.chatcode.core.YoutubeTranscript().transcript(JSONObject().put("video", "https://www.youtube.com/watch?v=jNQXAC9IVRw")))
+        println("YouTube: ${o.toString().take(600)}")
+        org.junit.Assume.assumeTrue("O YouTube bloqueia servidores de nuvem como o do GitHub Actions: ${o.optString("erro")}",
+            !o.optString("erro").contains("não liberou"))
+        assertTrue(o.toString(), o.optString("transcricao").isNotBlank())
+    }
+}

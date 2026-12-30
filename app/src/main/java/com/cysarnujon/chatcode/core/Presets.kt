@@ -68,7 +68,9 @@ object ToolNames {
     const val COTACOES = "cotacoes"
     /** Ler de novo os arquivos anexados na conversa. */
     const val ANEXOS = "anexos"
-    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
+    const val CLIMA = "clima"
+    const val YOUTUBE = "youtube"
+    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
     val QUOTE_FUNCS = listOf("cotacao_moedas", "indicadores_brasil", "cotacao_acoes")
 
     /** Grupos que nunca ficam liberados: cada uso espera o Permitir. */
@@ -87,6 +89,8 @@ object ToolNames {
         in NOTES_WRITE_FUNCS -> PASTAS_MUDAR
         in QUOTE_FUNCS -> COTACOES
         "ler_anexo" -> ANEXOS
+        "previsao_do_tempo" -> CLIMA
+        "transcricao_youtube" -> YOUTUBE
         else -> function
     }
 
@@ -105,6 +109,10 @@ object ToolNames {
         MEMORIA -> "Salvar na memória"
         GITHUB_LER -> "GitHub: ler"
         GITHUB_MUDAR -> "GitHub: mudar"
+        CLIMA -> "Clima"
+        YOUTUBE -> "Vídeos do YouTube"
+        "previsao_do_tempo" -> "Previsão do tempo"
+        "transcricao_youtube" -> "Transcrição de vídeo do YouTube"
         COTACOES -> "Cotações"
         ANEXOS -> "Arquivos anexados"
         "cotacao_moedas" -> "Cotação de moedas"
@@ -154,6 +162,8 @@ object ToolNames {
         MEMORIA -> "Guarda algo sobre você para as próximas conversas."
         GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
         GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
+        CLIMA -> "Tempo agora e previsão de até 16 dias de qualquer cidade, pela Open-Meteo (grátis)."
+        YOUTUBE -> "Lê a transcrição (legendas) de um vídeo do YouTube pelo link, para resumir ou responder sobre ele."
         COTACOES -> "Dólar, euro, cripto, Selic, CDI, IPCA e ações, por serviços grátis (Banco Central e outros)."
         ANEXOS -> "Lê de novo, por partes, os arquivos que você anexou na conversa."
         PASTAS_LER -> "Busca e lê as notas das pastas escolhidas na aba Pastas, como o cofre do Obsidian."
@@ -171,6 +181,8 @@ object ToolNames {
         GITHUB_MUDAR to ToolPolicy.PERGUNTAR,
         PASTAS_LER to ToolPolicy.LIBERADA,
         COTACOES to ToolPolicy.LIBERADA,
+        CLIMA to ToolPolicy.LIBERADA,
+        YOUTUBE to ToolPolicy.LIBERADA,
         ANEXOS to ToolPolicy.LIBERADA,
         PASTAS_MUDAR to ToolPolicy.PERGUNTAR
     )
@@ -195,7 +207,7 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
         instructions = "Você é o agente Código, especialista em programação (Kotlin, Android, Python, JavaScript, HTML e outros). " +
             "Responda em português do Brasil. Entregue código completo e funcionando em blocos de código com a linguagem indicada, " +
             "explique o essencial em poucas linhas e aponte riscos. Pesquise na internet quando precisar de documentação atual.",
-        tools = setOf(ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.CALCULADORA, ToolNames.DATA_HORA, ToolNames.GITHUB_LER, ToolNames.GITHUB_MUDAR),
+        tools = setOf(ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.CALCULADORA, ToolNames.DATA_HORA, ToolNames.GITHUB_LER, ToolNames.GITHUB_MUDAR, ToolNames.ANEXOS),
         temperature = 0.3, builtIn = true
     ),
     Agent(
@@ -203,7 +215,7 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
         description = "Pesquisa na internet e responde com as fontes.",
         instructions = "Você é o agente Pesquisa. Para toda pergunta factual, busque na internet antes de responder, abra as páginas mais relevantes " +
             "e responda em português do Brasil com um resumo claro e a lista de fontes (título e link) no final. Diga quando as fontes discordam.",
-        tools = setOf(ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA, ToolNames.CALCULADORA, ToolNames.ANEXOS),
+        tools = setOf(ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA, ToolNames.CALCULADORA, ToolNames.ANEXOS, ToolNames.YOUTUBE),
         temperature = 0.4, builtIn = true
     ),
     Agent(
@@ -211,14 +223,14 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
         description = "Textos, posts, e-mails e revisão.",
         instructions = "Você é o agente Escrita. Escreve e revisa textos em português do Brasil: posts, roteiros, e-mails, artigos e legendas. " +
             "Siga o tom pedido, seja natural e evite clichês. Quando revisar, mostre o texto final pronto para copiar.",
-        tools = setOf(ToolNames.DATA_HORA), temperature = 0.8, builtIn = true
+        tools = setOf(ToolNames.DATA_HORA, ToolNames.ANEXOS), temperature = 0.8, builtIn = true
     ),
     Agent(
         id = "estudos", name = "Estudos", emoji = "📚", color = 0xFFF87171,
         description = "Professor paciente: explica passo a passo.",
         instructions = "Você é o agente Estudos, um professor paciente. Explique em português do Brasil, passo a passo, com exemplos simples, " +
             "e termine com uma pergunta curta para conferir se a pessoa entendeu. Use a calculadora para contas.",
-        tools = setOf(ToolNames.CALCULADORA, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA, ToolNames.COTACOES, ToolNames.ANEXOS),
+        tools = setOf(ToolNames.CALCULADORA, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA, ToolNames.ANEXOS, ToolNames.YOUTUBE),
         temperature = 0.5, builtIn = true
     ),
     Agent(
