@@ -76,8 +76,9 @@ object ToolNames {
     /** Assessor: tarefas, plano e revisão (mudar sempre pede o sim). */
     const val ASSESSOR_LER = "assessor_ler"
     const val ASSESSOR_MUDAR = "assessor_mudar"
-    val ADVISOR_READ_FUNCS = listOf("tarefas_listar", "planejar", "revisao_semana")
-    val ADVISOR_WRITE_FUNCS = listOf("tarefa_criar", "tarefa_atualizar", "tarefa_apagar")
+    val ADVISOR_READ_FUNCS = listOf("tarefas_listar", "planejar", "revisao_semana", "metas_listar", "habitos_ver", "contas_listar", "gastos_resumo")
+    val ADVISOR_WRITE_FUNCS = listOf("tarefa_criar", "tarefa_atualizar", "tarefa_apagar", "meta_salvar", "habito_salvar", "habito_marcar",
+        "conta_salvar", "conta_pagar", "gasto_registrar", "assessor_apagar")
     const val CLIMA = "clima"
     const val YOUTUBE = "youtube"
     val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, CELULAR_LER, CELULAR_MUDAR, ASSESSOR_LER, ASSESSOR_MUDAR, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
@@ -123,14 +124,25 @@ object ToolNames {
         MEMORIA -> "Salvar na memória"
         GITHUB_LER -> "GitHub: ler"
         GITHUB_MUDAR -> "GitHub: mudar"
-        ASSESSOR_LER -> "Assessor: ver tarefas, plano e revisão"
-        ASSESSOR_MUDAR -> "Assessor: criar e mudar tarefas"
+        ASSESSOR_LER -> "Assessor: ver tarefas, metas, hábitos, contas e gastos"
+        ASSESSOR_MUDAR -> "Assessor: criar e mudar tarefas, metas, hábitos, contas e gastos"
         "tarefas_listar" -> "Ver as tarefas"
         "planejar" -> "Planejar o dia ou a semana"
         "revisao_semana" -> "Revisão da semana"
         "tarefa_criar" -> "Criar tarefa"
         "tarefa_atualizar" -> "Mudar tarefa"
         "tarefa_apagar" -> "Apagar tarefa"
+        "metas_listar" -> "Ver as metas"
+        "habitos_ver" -> "Ver os hábitos"
+        "contas_listar" -> "Ver as contas"
+        "gastos_resumo" -> "Resumo dos gastos"
+        "meta_salvar" -> "Salvar meta"
+        "habito_salvar" -> "Salvar hábito"
+        "habito_marcar" -> "Marcar hábito"
+        "conta_salvar" -> "Salvar conta"
+        "conta_pagar" -> "Marcar conta como paga"
+        "gasto_registrar" -> "Registrar gasto"
+        "assessor_apagar" -> "Apagar do Assessor"
         CELULAR_LER -> "Celular: ver agenda e lembretes"
         CELULAR_MUDAR -> "Celular: criar lembretes, alarmes e compromissos"
         "agenda_ver" -> "Ver a agenda"
@@ -193,8 +205,8 @@ object ToolNames {
         MEMORIA -> "Guarda algo sobre você para as próximas conversas."
         GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
         GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
-        ASSESSOR_LER -> "Lista as tarefas na ordem do que fazer primeiro e junta tarefas e agenda para o plano e a revisão da semana."
-        ASSESSOR_MUDAR -> "Cria, muda, conclui e apaga tarefas do Assessor. Cada mudança espera o seu sim."
+        ASSESSOR_LER -> "Vê tarefas, plano e revisão da semana, metas, hábitos, contas a vencer e o resumo dos gastos."
+        ASSESSOR_MUDAR -> "Cria e muda tarefas, metas, hábitos, contas (com lembrete antes do vencimento) e gastos. Cada mudança espera o seu sim."
         CELULAR_LER -> "Lê os compromissos da agenda do celular e os lembretes do ChatCode (precisa permitir a agenda na aba Celular)."
         CELULAR_MUDAR -> "Cria e apaga lembretes com notificação, alarmes e timers no relógio e compromissos na agenda. Cada um espera o seu sim."
         CLIMA -> "Tempo agora e previsão de até 16 dias de qualquer cidade, pela Open-Meteo (grátis)."

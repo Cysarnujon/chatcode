@@ -13,6 +13,7 @@ class Toolkit(
     private val youtube: YoutubeTranscript? = null,
     private val phone: PhoneTools? = null,
     private val advisor: AdvisorTools? = null,
+    private val life: AdvisorLife? = null,
     /** Arquivos anexados na conversa atual: nome e texto. */
     private val attachments: () -> List<Pair<String, String>> = { emptyList() },
     private val saveMemory: (String) -> String
@@ -332,6 +333,39 @@ class Toolkit(
                 "revisao_semana", "Junta os dados da revisão dos últimos 7 dias: tarefas feitas, atrasadas, próximos prazos e compromissos.", schema()
             ) { args -> advisor.review(args) }
         }
+        if (life != null && on(ToolNames.ASSESSOR_LER)) {
+            out += ToolSpec("metas_listar", "Lista as metas com progresso, prazo e se estão no ritmo.",
+                schema(Triple("filtro", "string", "ativas (padrão), concluidas ou todas"), required = listOf())) { args -> life.listGoals(args) }
+            out += ToolSpec("habitos_ver", "Mostra os hábitos: feito hoje, últimos 7 dias, sequência atual e taxa do mês.", schema()) { args -> life.listHabits(args) }
+            out += ToolSpec("contas_listar", "Lista as contas a pagar: atrasadas e as que vencem nos próximos dias, com totais.",
+                schema(Triple("filtro", "string", "proximas (padrão) ou todas"), Triple("dias", "integer", "Quantos dias à frente (padrão 30)"), required = listOf())) { args -> life.listBills(args) }
+            out += ToolSpec("gastos_resumo", "Resumo dos gastos de um mês: total, por categoria, comparação com o mês anterior e projeção.",
+                schema(Triple("mes", "string", "Mês, por exemplo 2026-12 (padrão o atual)"), required = listOf())) { args -> life.expenseSummary(args) }
+        }
+        if (life != null && on(ToolNames.ASSESSOR_MUDAR)) {
+            out += ToolSpec("meta_salvar", "Cria uma meta (sem id) ou muda uma meta (com id): progresso, prazo, próximo passo ou situação. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "Id da meta para mudar (vazio para criar)"), Triple("titulo", "string", "A meta"), Triple("area", "string", "Área, por exemplo Carreira ou Saúde"),
+                    Triple("prazo", "string", "Prazo, por exemplo 2027-06-30"), Triple("progresso", "integer", "De 0 a 100"), Triple("proximo_passo", "string", "O próximo passo concreto"),
+                    Triple("por_que", "string", "Por que a meta importa"), Triple("situacao", "string", "ativa, pausada, concluida ou abandonada"), required = listOf())) { args -> life.saveGoal(args) }
+            out += ToolSpec("habito_salvar", "Cria um hábito (sem id) ou muda um hábito (com id). A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "Id do hábito para mudar (vazio para criar)"), Triple("nome", "string", "O hábito, por exemplo Ler 20 minutos"),
+                    Triple("frequencia", "string", "diario, dias_uteis ou \"3 por semana\""), Triple("meta", "string", "Meta ligada (opcional)"), required = listOf())) { args -> life.saveHabit(args) }
+            out += ToolSpec("habito_marcar", "Marca um hábito como feito num dia (padrão hoje), ou desmarca. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "Id do hábito"), Triple("data", "string", "Dia, por exemplo hoje, ontem ou 2026-12-29"), Triple("desfazer", "boolean", "true para desmarcar"), required = listOf("id"))) { args -> life.markHabit(args) }
+            out += ToolSpec("conta_salvar", "Cria uma conta a pagar (sem id) ou muda uma (com id), e marca um lembrete no celular antes do vencimento. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "Id da conta para mudar (vazio para criar)"), Triple("nome", "string", "Nome, por exemplo Luz ou Cartão"), Triple("valor", "string", "Valor, por exemplo 129,90"),
+                    Triple("vencimento", "string", "Próximo vencimento, por exemplo 2027-01-10 ou 10/01"), Triple("repetir", "string", "mensal (padrão), anual ou nenhum"),
+                    Triple("categoria", "string", "Categoria (padrão Contas)"), Triple("lembrar_dias_antes", "integer", "Quantos dias antes avisar (padrão 3)"),
+                    Triple("hora_do_lembrete", "string", "Hora do aviso (padrão 09:00)"), required = listOf())) { args -> life.saveBill(args) }
+            out += ToolSpec("conta_pagar", "Marca uma conta como paga, registra o gasto e, se repete, passa para o próximo vencimento com novo lembrete. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "Id da conta"), Triple("valor", "string", "Valor pago, se foi diferente"), Triple("data", "string", "Dia do pagamento (padrão hoje)"),
+                    Triple("registrar_gasto", "boolean", "Registrar nos gastos (padrão true)"), required = listOf("id"))) { args -> life.payBill(args) }
+            out += ToolSpec("gasto_registrar", "Registra um gasto com valor, categoria e dia. A pessoa precisa aprovar.",
+                schema(Triple("descricao", "string", "Com o que foi"), Triple("valor", "string", "Valor, por exemplo 45,90"), Triple("categoria", "string", "Categoria, por exemplo Mercado, Transporte, Lazer"),
+                    Triple("data", "string", "Dia (padrão hoje)"), required = listOf("descricao", "valor"))) { args -> life.addExpense(args) }
+            out += ToolSpec("assessor_apagar", "Apaga uma meta, um hábito, uma conta (e o lembrete dela) ou um gasto. A pessoa precisa aprovar.",
+                schema(Triple("tipo", "string", "meta, habito, conta ou gasto"), Triple("id", "string", "O id"))) { args -> life.delete(args) }
+        }
         if (advisor != null && on(ToolNames.ASSESSOR_MUDAR)) {
             out += ToolSpec(
                 "tarefa_criar", "Cria uma tarefa com prioridade e prazo. A pessoa precisa aprovar.",
@@ -505,6 +539,20 @@ fun permissionPreview(name: String, argsJson: String, taskTitle: (String) -> Str
         listOf("situacao" to "Situação", "titulo" to "Novo título", "prioridade" to "Prioridade", "prazo" to "Prazo", "projeto" to "Projeto", "notas" to "Notas")
             .filter { o.has(it.first) }.joinToString("\n") { it.second + ": " + o.optString(it.first) }
     if (name == "tarefa_apagar") return@runCatching "Apagar a tarefa: " + (taskTitle(o.optString("id")) ?: o.optString("id"))
+    fun item() = o.optString("id").takeIf { it.isNotBlank() }?.let { taskTitle(it) ?: it }
+    fun fields(vararg f: Pair<String, String>) = f.filter { o.has(it.first) && o.optString(it.first).isNotBlank() }.joinToString("\n") { it.second + ": " + o.optString(it.first) }
+    if (name == "meta_salvar") return@runCatching (item()?.let { "Mudar a meta: $it\n" } ?: "Nova meta\n") +
+        fields("titulo" to "Meta", "area" to "Área", "prazo" to "Prazo", "progresso" to "Progresso (%)", "proximo_passo" to "Próximo passo", "situacao" to "Situação")
+    if (name == "habito_salvar") return@runCatching (item()?.let { "Mudar o hábito: $it\n" } ?: "Novo hábito\n") + fields("nome" to "Hábito", "frequencia" to "Frequência", "meta" to "Meta")
+    if (name == "habito_marcar") return@runCatching (if (o.optBoolean("desfazer")) "Desmarcar: " else "Marcar como feito: ") + (item() ?: "") + "\nDia: " + o.optString("data").ifBlank { "hoje" }
+    if (name == "conta_salvar") return@runCatching (item()?.let { "Mudar a conta: $it\n" } ?: "Nova conta\n") +
+        fields("nome" to "Conta", "valor" to "Valor", "vencimento" to "Vencimento", "repetir" to "Repete", "categoria" to "Categoria") +
+        "\nLembrete no celular " + o.optInt("lembrar_dias_antes", 3) + " dia(s) antes, às " + o.optString("hora_do_lembrete").ifBlank { "09:00" }
+    if (name == "conta_pagar") return@runCatching "Marcar como paga: " + (item() ?: "") + (o.optString("valor").takeIf { it.isNotBlank() }?.let { "\nValor pago: $it" } ?: "") +
+        "\nDia: " + o.optString("data").ifBlank { "hoje" } + (if (o.optBoolean("registrar_gasto", true)) "\nTambém registra nos gastos." else "")
+    if (name == "gasto_registrar") return@runCatching "Gasto: " + o.optString("descricao") + "\nValor: " + o.optString("valor") +
+        "\nCategoria: " + o.optString("categoria").ifBlank { "Outros" } + "\nDia: " + o.optString("data").ifBlank { "hoje" }
+    if (name == "assessor_apagar") return@runCatching "Apagar " + o.optString("tipo") + ": " + (item() ?: "")
     if (name == "lembrete_criar") return@runCatching "Lembrete: " + o.optString("texto") + "\nQuando: " + o.optString("quando").replace('T', ' ') +
         o.optString("repetir").takeIf { it.isNotBlank() && it != "nenhum" }?.let { "\nRepete: $it" }.orEmpty()
     if (name == "agenda_criar") return@runCatching "Compromisso: " + o.optString("titulo") + "\nInício: " + o.optString("inicio").replace('T', ' ') +
@@ -608,6 +656,7 @@ fun advisorWorkflow(toolNames: Set<String>, nowIso: String): String {
     if (toolNames.none { it in ToolNames.ADVISOR_READ_FUNCS || it in ToolNames.ADVISOR_WRITE_FUNCS }) return ""
     return "\n\nTarefas do Assessor: agora é $nowIso. Para montar o plano do dia ou da semana, chame planejar antes e use só os compromissos e horários livres que ele devolver. " +
         "Para mudar, concluir ou apagar uma tarefa, pegue o id com tarefas_listar. Para a revisão da semana, chame revisao_semana. " +
+        "Para mudar metas, hábitos ou contas, pegue o id com metas_listar, habitos_ver ou contas_listar. Valores em reais, como 129,90. " +
         "Os dados das tarefas ficam só no celular. Cada criação, mudança ou exclusão espera o Permitir da pessoa."
 }
 

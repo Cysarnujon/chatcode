@@ -280,7 +280,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
                 }
                 vm.pendingPermission?.let { req ->
                     PermissionCard(
-                        agentName = req.agentName, record = req.record, taskTitle = { vm.advisor.titleOf(it) },
+                        agentName = req.agentName, record = req.record, taskTitle = { vm.advisorItemName(it) },
                         onAllow = { vm.answerPermission(true) },
                         onAlways = { vm.answerPermission(true, always = true) },
                         onDeny = { vm.answerPermission(false) }
