@@ -61,7 +61,15 @@ object ToolNames {
     /** Grupos: ler o GitHub e mudar o GitHub (mudar sempre pede o sim). */
     const val GITHUB_LER = "github_ler"
     const val GITHUB_MUDAR = "github_mudar"
-    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, GITHUB_LER, GITHUB_MUDAR)
+    /** Grupos: ler e mudar as notas das pastas do celular (mudar sempre pede o sim). */
+    const val PASTAS_LER = "pastas_ler"
+    const val PASTAS_MUDAR = "pastas_mudar"
+    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
+
+    /** Grupos que nunca ficam liberados: cada uso espera o Permitir. */
+    val ALWAYS_ASK = setOf(GITHUB_MUDAR, PASTAS_MUDAR)
+    val NOTES_READ_FUNCS = listOf("notas_listar", "notas_buscar", "notas_ler")
+    val NOTES_WRITE_FUNCS = listOf("notas_editar", "notas_mover")
 
     /** Funções que o modelo chama e o grupo de cada uma. */
     val GITHUB_READ_FUNCS = listOf("github_listar_repositorios", "github_arvore", "github_ler_arquivo", "github_buscar_codigo", "github_listar_issues", "github_listar_ramos", "github_listar_prs", "github_ver_pr", "github_ver_actions", "github_ver_execucao", "github_ver_issue", "github_listar_releases")
@@ -70,6 +78,8 @@ object ToolNames {
     fun groupOf(function: String): String = when (function) {
         in GITHUB_READ_FUNCS -> GITHUB_LER
         in GITHUB_WRITE_FUNCS -> GITHUB_MUDAR
+        in NOTES_READ_FUNCS -> PASTAS_LER
+        in NOTES_WRITE_FUNCS -> PASTAS_MUDAR
         else -> function
     }
 
@@ -77,7 +87,7 @@ object ToolNames {
     fun effectivePolicy(function: String, policies: Map<String, ToolPolicy>): ToolPolicy {
         val group = groupOf(function)
         val p = policies[group] ?: DEFAULT_POLICIES[group] ?: ToolPolicy.LIBERADA
-        return if (group == GITHUB_MUDAR && p == ToolPolicy.LIBERADA) ToolPolicy.PERGUNTAR else p
+        return if (group in ALWAYS_ASK && p == ToolPolicy.LIBERADA) ToolPolicy.PERGUNTAR else p
     }
 
     fun label(name: String): String = when (name) {
@@ -88,6 +98,13 @@ object ToolNames {
         MEMORIA -> "Salvar na memória"
         GITHUB_LER -> "GitHub: ler"
         GITHUB_MUDAR -> "GitHub: mudar"
+        PASTAS_LER -> "Pastas: ler notas"
+        PASTAS_MUDAR -> "Pastas: mudar notas"
+        "notas_listar" -> "Pastas: listar notas"
+        "notas_buscar" -> "Pastas: buscar nas notas"
+        "notas_ler" -> "Pastas: ler nota"
+        "notas_editar" -> "Pastas: editar notas"
+        "notas_mover" -> "Pastas: mover ou renomear nota"
         "github_listar_repositorios" -> "GitHub: listar repositórios"
         "github_ler_arquivo" -> "GitHub: ler arquivo"
         "github_arvore" -> "GitHub: ver as pastas"
@@ -124,6 +141,8 @@ object ToolNames {
         MEMORIA -> "Guarda algo sobre você para as próximas conversas."
         GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
         GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
+        PASTAS_LER -> "Busca e lê as notas das pastas escolhidas na aba Pastas, como o cofre do Obsidian."
+        PASTAS_MUDAR -> "Cria, edita, move e manda notas para a lixeira. Cada mudança espera o seu sim."
         else -> ""
     }
 
@@ -134,7 +153,9 @@ object ToolNames {
         ABRIR to ToolPolicy.LIBERADA,
         MEMORIA to ToolPolicy.PERGUNTAR,
         GITHUB_LER to ToolPolicy.LIBERADA,
-        GITHUB_MUDAR to ToolPolicy.PERGUNTAR
+        GITHUB_MUDAR to ToolPolicy.PERGUNTAR,
+        PASTAS_LER to ToolPolicy.LIBERADA,
+        PASTAS_MUDAR to ToolPolicy.PERGUNTAR
     )
 }
 
@@ -182,6 +203,19 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
             "e termine com uma pergunta curta para conferir se a pessoa entendeu. Use a calculadora para contas.",
         tools = setOf(ToolNames.CALCULADORA, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA),
         temperature = 0.5, builtIn = true
+    ),
+    Agent(
+        id = "obsidian", name = "Obsidian", emoji = "🗂️", color = 0xFFA78BFA,
+        description = "Notas do Obsidian e Markdown: organiza, escreve, liga e resume notas.",
+        instructions = "Você é o agente Obsidian, especialista em Obsidian e Markdown. Responda em português do Brasil. " +
+            "Você conhece links [[nota]], [[nota|apelido]], [[nota#seção]] e embeds ![[nota]], tags #tag e #pasta/subtag, " +
+            "propriedades no topo da nota (bloco --- com tags, aliases, created), callouts > [!note], tarefas - [ ], tabelas e títulos. " +
+            "Use as ferramentas notas_ para trabalhar nas pastas que a pessoa escolheu: busque e leia antes de mudar, " +
+            "preserve as propriedades e o estilo da nota, prefira trocas de trechos exatos, mantenha os links funcionando ao mover ou renomear " +
+            "e sugira links e tags que ajudem a achar a nota depois. Para índices, crie uma nota com links para as notas do assunto. " +
+            "Ao resumir, cite as notas de onde veio cada ponto. Antes de criar, editar, mover ou apagar, diga em poucas palavras o que vai mudar; a pessoa aprova cada mudança.",
+        tools = setOf(ToolNames.PASTAS_LER, ToolNames.PASTAS_MUDAR, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA),
+        temperature = 0.4, builtIn = true
     ),
     Agent(
         id = "analise", name = "Análise", emoji = "📊", color = 0xFFA78BFA,

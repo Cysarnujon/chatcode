@@ -7,6 +7,7 @@ import org.json.JSONObject
 class Toolkit(
     private val builtin: BuiltinTools,
     private val github: GithubClient? = null,
+    private val notes: NotesTools? = null,
     private val saveMemory: (String) -> String
 ) {
     companion object {
@@ -284,6 +285,32 @@ class Toolkit(
             ) { args -> github.openIssue(args) }
         }
 
+        if (notes != null && on(ToolNames.PASTAS_LER)) {
+            out += ToolSpec(
+                "notas_listar", "Lista as notas e arquivos das pastas escolhidas (por exemplo o cofre do Obsidian), as mais recentes primeiro.",
+                schema(Triple("pasta", "string", "Só esta pasta (opcional)"), Triple("filtro", "string", "Só caminhos com este texto (opcional)"), required = listOf())
+            ) { args -> notes.list(args) }
+            out += ToolSpec(
+                "notas_buscar", "Procura um texto em todas as notas e devolve nota, linha e trecho. Para buscar uma tag, use #tag.",
+                schema(Triple("busca", "string", "Texto ou #tag a procurar"), Triple("pasta", "string", "Só nesta pasta (opcional)"), required = listOf("busca"))
+            ) { args -> notes.search(args) }
+            out += ToolSpec(
+                "notas_ler", "Lê uma nota inteira, com as propriedades, os links, as tags e as notas que apontam para ela. Aceita o caminho ou só o nome da nota.",
+                schema(Triple("caminho", "string", "Caminho da nota ou o nome dela, como num [[link]]"))
+            ) { args -> notes.read(args) }
+        }
+        if (notes != null && on(ToolNames.PASTAS_MUDAR)) {
+            out += ToolSpec(
+                "notas_editar",
+                "Cria, edita, acrescenta texto ou manda para a lixeira várias notas de uma vez. Confere tudo antes; se um item falhar, nada é mudado. A pessoa precisa aprovar.",
+                notesEditSchema()
+            ) { args -> notes.edit(args) }
+            out += ToolSpec(
+                "notas_mover", "Move ou renomeia uma nota e atualiza os links [[...]] das outras notas que apontam para ela. A pessoa precisa aprovar.",
+                schema(Triple("de", "string", "Caminho ou nome da nota"), Triple("para", "string", "Novo caminho, começando pela pasta"))
+            ) { args -> notes.move(args) }
+        }
+
         // Plano: sempre disponível quando o agente tem alguma ferramenta.
         if (out.isNotEmpty() || delegate != null) {
             val step = JSONObject().put("type", "object")
@@ -374,7 +401,8 @@ fun permissionPreview(name: String, argsJson: String): String = runCatching {
     if (name == "github_rodar_codigo") return@runCatching "Linguagem: " + o.optString("linguagem").ifBlank { "python" } + "\n\n" +
         o.optString("codigo") + "\n\nRoda no GitHub Actions de " + o.optString("repositorio").ifBlank { "repositório padrão" } +
         ". Se ainda não existir, adiciona o arquivo " + CodeRunner.WORKFLOW_PATH + "."
-    if (name != "github_editar_varios") return@runCatching o.optString("conteudo").ifBlank { o.optString("texto") }
+    if (name == "notas_mover") return@runCatching "Mover " + o.optString("de") + " para " + o.optString("para") + " e atualizar os links que apontam para ela."
+    if (name != "github_editar_varios" && name != "notas_editar") return@runCatching o.optString("conteudo").ifBlank { o.optString("texto") }
     val files = o.optJSONArray("arquivos") ?: JSONArray(o.optString("arquivos"))
     buildString {
         for (i in 0 until files.length()) {
@@ -382,7 +410,7 @@ fun permissionPreview(name: String, argsJson: String): String = runCatching {
             val path = f.optString("caminho").ifBlank { f.optString("path") }
             if (isNotEmpty()) append("\n\n")
             when {
-                f.optBoolean("apagar") -> append("• Apagar ").append(path)
+                f.optBoolean("apagar") -> append(if (name == "notas_editar") "• Mandar para a lixeira " else "• Apagar ").append(path)
                 f.has("trocas") -> {
                     val swaps = f.optJSONArray("trocas") ?: JSONArray(f.optString("trocas"))
                     append("• Editar ").append(path).append(" (").append(swaps.length()).append(if (swaps.length() == 1) " troca)" else " trocas)")
@@ -392,6 +420,7 @@ fun permissionPreview(name: String, argsJson: String): String = runCatching {
                         append("\n  + ").append(sw.optString("para").trim().take(160))
                     }
                 }
+                f.has("acrescentar") -> append("• Acrescentar em ").append(path).append(":\n").append(f.optString("acrescentar").take(300))
                 else -> {
                     val c = f.optString("conteudo")
                     append("• Gravar ").append(path).append(" (").append(c.lines().size).append(" linhas)")
@@ -421,3 +450,30 @@ fun githubWorkflow(toolNames: Set<String>): String {
     }
 }
 
+/** Esquema da ferramenta que muda várias notas de uma vez. */
+internal fun notesEditSchema(): JSONObject {
+    val swap = JSONObject().put("type", "object").put(
+        "properties", JSONObject()
+            .put("de", JSONObject().put("type", "string").put("description", "Trecho exato que existe hoje na nota (uma vez só)"))
+            .put("para", JSONObject().put("type", "string").put("description", "Texto novo"))
+    ).put("required", JSONArray().put("de").put("para"))
+    val item = JSONObject().put("type", "object").put(
+        "properties", JSONObject()
+            .put("caminho", JSONObject().put("type", "string").put("description", "Caminho da nota (começando pela pasta) ou o nome dela"))
+            .put("trocas", JSONObject().put("type", "array").put("items", swap).put("description", "Trocas de trechos (para editar)"))
+            .put("acrescentar", JSONObject().put("type", "string").put("description", "Texto para pôr no fim da nota (cria se não existir)"))
+            .put("conteudo", JSONObject().put("type", "string").put("description", "Conteúdo completo (para criar ou substituir)"))
+            .put("apagar", JSONObject().put("type", "boolean").put("description", "true para mandar a nota para a lixeira (.trash)"))
+    ).put("required", JSONArray().put("caminho"))
+    return JSONObject().put("type", "object").put(
+        "properties", JSONObject().put("arquivos", JSONObject().put("type", "array").put("items", item).put("description", "As notas a mudar"))
+    ).put("required", JSONArray().put("arquivos"))
+}
+
+/** Como trabalhar com as notas das pastas (Obsidian), conforme as ferramentas que o agente tem. */
+fun notesWorkflow(toolNames: Set<String>): String {
+    if (toolNames.none { it.startsWith("notas_") }) return ""
+    return "\n\nNotas: as ferramentas notas_ trabalham nas pastas que a pessoa escolheu no app (como o cofre do Obsidian). " +
+        "Busque e leia antes de responder sobre as notas; não invente o que uma nota diz." +
+        (if ("notas_editar" in toolNames) " Para mudar, use trocas de trechos exatos, preserve as propriedades do topo e diga antes o que vai mudar; a pessoa aprova cada mudança." else "")
+}

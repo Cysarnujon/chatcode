@@ -53,7 +53,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val runner = AgentRunner(client)
     private val builtin = BuiltinTools()
     private val github = GithubClient({ store.githubToken }, { store.githubDefaultRepo })
-    private val toolkit = Toolkit(builtin, github) { fact -> rememberFact(fact) }
+    private val notes = com.cysarnujon.chatcode.core.NotesTools({
+        store.folders.takeIf { it.isNotEmpty() }?.let { com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), it) }
+    })
+    private val toolkit = Toolkit(builtin, github, notes) { fact -> rememberFact(fact) }
 
     var providers by mutableStateOf(store.loadProviders()); private set
     var agents by mutableStateOf(store.loadAgents()); private set
@@ -274,7 +277,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val system = Toolkit.buildSystemPrompt(
                 agent, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
                 specs.map { it.name }.toSet(), helpers
-            ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet())
+            ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet())
             var finalText = ""
             try {
                 val (used, result) = runner.runWithFallback(
@@ -286,7 +289,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         notice = "${from.model} falhou (${LlmClient.friendlyError(err)}). Tentando ${to.model}."
                         live = AgentProgress()
                     },
-                    isChange = { ToolNames.groupOf(it) == ToolNames.GITHUB_MUDAR }
+                    isChange = { ToolNames.groupOf(it) in ToolNames.ALWAYS_ASK }
                 )
                 finalText = result.text
                 appendAssistant(
@@ -344,7 +347,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val system = Toolkit.buildSystemPrompt(
             helper, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
             specs.map { it.name }.toSet(), emptyList()
-        ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet())
+        ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet())
         val r = runner.run(
             Endpoint(p.baseUrl, store.getKey(p.id)), m, system, listOf(HistoryItem("user", task)), specs,
             helper.temperature,
@@ -373,7 +376,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun answerPermission(allow: Boolean, always: Boolean = false) {
         val req = pendingPermission ?: return
         val group = ToolNames.groupOf(req.record.name)
-        if (allow && always && group != ToolNames.GITHUB_MUDAR) setPolicy(group, ToolPolicy.LIBERADA)
+        if (allow && always && group !in ToolNames.ALWAYS_ASK) setPolicy(group, ToolPolicy.LIBERADA)
         req.answer.complete(allow)
         pendingPermission = null
     }
@@ -484,6 +487,38 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseDeviceVoice(v: String) { deviceVoice = v; store.deviceVoice = v }
     fun setRate(v: Float) { speechRate = v; store.speechRate = v }
     fun setVoiceKey(v: String?) { store.voiceKey = v; voiceKeyVersion++ }
+
+    // ---- Pastas ----
+    var folders by mutableStateOf(store.folders); private set
+
+    /** Guarda a pasta escolhida no seletor do Android, com acesso para ler e gravar mesmo depois de reiniciar. */
+    fun addFolder(uri: android.net.Uri): String {
+        val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, flags) }
+            .onFailure { return "O Android não deu acesso a essa pasta: ${it.message}" }
+        if (folders.any { it.uri == uri.toString() }) return "Essa pasta já está na lista."
+        val treeId = runCatching { android.provider.DocumentsContract.getTreeDocumentId(uri) }.getOrDefault("")
+        val base = treeId.substringAfterLast(':').substringAfterLast('/').ifBlank { "Pasta" }
+        var name = base; var n = 2
+        while (folders.any { it.name == name }) name = "$base ${n++}"
+        folders = folders + com.cysarnujon.chatcode.data.Folder(name, uri.toString())
+        store.folders = folders
+        return "Pasta \"$name\" adicionada. Os agentes já podem usar as notas dela."
+    }
+
+    fun removeFolder(folder: com.cysarnujon.chatcode.data.Folder) {
+        runCatching {
+            getApplication<Application>().contentResolver.releasePersistableUriPermission(android.net.Uri.parse(folder.uri),
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        folders = folders - folder
+        store.folders = folders
+    }
+
+    /** Quantos arquivos a pasta tem (para mostrar na aba Pastas). */
+    suspend fun countFiles(folder: com.cysarnujon.chatcode.data.Folder): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching { com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), listOf(folder)).list().size }
+    }
 
     // ---- GitHub ----
     fun setGithubToken(token: String?) {

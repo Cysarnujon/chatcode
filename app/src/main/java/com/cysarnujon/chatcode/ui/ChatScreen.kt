@@ -135,6 +135,7 @@ sealed interface Page {
     data object Update : Page
     data object Voice : Page
     data object Github : Page
+    data object Folders : Page
 }
 
 @Composable
@@ -688,7 +689,7 @@ private fun PermissionCard(
                     .background(Palette.Surface).verticalScroll(rememberScrollState()).padding(8.dp).testTag("previa_mudanca")
             )
         }
-        val isChange = ToolNames.groupOf(record.name) == ToolNames.GITHUB_MUDAR
+        val isChange = ToolNames.groupOf(record.name) in ToolNames.ALWAYS_ASK
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onAllow, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Permitir") }

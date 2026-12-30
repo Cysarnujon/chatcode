@@ -95,6 +95,7 @@ fun PageHost(page: Page, vm: ChatViewModel, onNavigate: (Page?) -> Unit, voice: 
             Page.Update -> UpdatePage(vm, onBack = { onNavigate(null) })
             Page.Voice -> VoicePage(vm, voice, onBack = { onNavigate(null) })
             Page.Github -> GithubPage(vm, onBack = { onNavigate(null) })
+            Page.Folders -> FoldersPage(vm, onBack = { onNavigate(null) })
         }
     }
 }
@@ -539,7 +540,7 @@ private fun ToolsPage(vm: ChatViewModel, onBack: () -> Unit) {
                     Text(ToolNames.label(t), style = MaterialTheme.typography.titleMedium)
                     Text(ToolNames.describe(t), style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ToolPolicy.values().filter { !(t == ToolNames.GITHUB_MUDAR && it == ToolPolicy.LIBERADA) }.forEach { pol ->
+                        ToolPolicy.values().filter { !(t in ToolNames.ALWAYS_ASK && it == ToolPolicy.LIBERADA) }.forEach { pol ->
                             FilterChip(
                                 selected = vm.policies[t] == pol,
                                 onClick = { vm.setPolicy(t, pol) },
@@ -820,6 +821,50 @@ private fun GithubPage(vm: ChatViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun FoldersPage(vm: ChatViewModel, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val counts = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.notice = vm.addFolder(uri)
+    }
+    androidx.compose.runtime.LaunchedEffect(vm.folders) {
+        for (f in vm.folders) if (f.uri !in counts) {
+            counts[f.uri] = "Contando arquivos…"
+            counts[f.uri] = vm.countFiles(f).fold({ "$it arquivos" }, { "Não consegui ler: ${it.message}" })
+        }
+    }
+    PageScaffold("Pastas", onBack) {
+        ScrollBody {
+            Text(
+                "Escolha pastas do celular, como o cofre do Obsidian. Os agentes buscam e leem as notas delas, " +
+                    "e criam, editam, movem ou mandam notas para a lixeira só depois do seu Permitir. As pastas que começam com ponto, como .obsidian, ficam de fora.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted
+            )
+            if (vm.folders.isEmpty()) Text("Nenhuma pasta ainda.", color = Palette.TextMuted, modifier = Modifier.testTag("sem_pastas"))
+            for (f in vm.folders) SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(f.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("pasta:${f.name}"))
+                        Text(counts[f.uri].orEmpty(), style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+                    }
+                    IconButton(onClick = { vm.removeFolder(f); counts.remove(f.uri); vm.notice = "Pasta \"${f.name}\" removida do app. As notas continuam no celular." }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Remover a pasta ${f.name}")
+                    }
+                }
+            }
+            PrimaryButton("Adicionar pasta", Modifier.testTag("adicionar_pasta")) {
+                // Abre o seletor já em Documentos, onde o Obsidian costuma guardar os cofres.
+                pick.launch(Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments"))
+            }
+            Text(
+                "No Obsidian, a pasta do cofre costuma ficar em Documentos. No seletor, abra a pasta do cofre e toque em Usar esta pasta.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted
+            )
         }
     }
 }

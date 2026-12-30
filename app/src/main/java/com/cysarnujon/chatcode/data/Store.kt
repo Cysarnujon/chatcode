@@ -79,6 +79,13 @@ class Store(context: Context) {
             }
             prefs.edit().putInt("versao_ferramentas", 2).putString("agentes", Codec.encodeAgents(list)).apply()
         }
+        // Versão 3 (1.0.10): as notas das pastas chegam ao Principal.
+        if (prefs.getInt("versao_ferramentas", 1) < 3) {
+            list = list.map { a ->
+                if (a.builtIn && a.id == "principal") a.copy(tools = a.tools + setOf(ToolNames.PASTAS_LER, ToolNames.PASTAS_MUDAR)) else a
+            }
+            prefs.edit().putInt("versao_ferramentas", 3).putString("agentes", Codec.encodeAgents(list)).apply()
+        }
         return list
     }
 
@@ -122,6 +129,14 @@ class Store(context: Context) {
     var githubDefaultRepo: String
         get() = prefs.getString("github_repo_padrao", "") ?: ""
         set(v) = prefs.edit().putString("github_repo_padrao", v.trim()).apply()
+
+    // ---- Pastas do celular (por exemplo o cofre do Obsidian) ----
+    var folders: List<com.cysarnujon.chatcode.data.Folder>
+        get() = runCatching {
+            val arr = org.json.JSONArray(prefs.getString("pastas", "[]"))
+            (0 until arr.length()).map { arr.getJSONObject(it).let { o -> Folder(o.getString("nome"), o.getString("uri")) } }
+        }.getOrDefault(emptyList())
+        set(v) = prefs.edit().putString("pastas", org.json.JSONArray(v.map { org.json.JSONObject().put("nome", it.name).put("uri", it.uri) }).toString()).apply()
 
     // ---- Voz ----
     var voiceEngine: String
