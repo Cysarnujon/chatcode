@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Balão de conversa -->
+    <path
+        android:fillColor="#1C1C1C"
+        android:strokeColor="#3A3A3A"
+        android:strokeWidth="1.5"
+        android:pathData="M30,32 h48 a8,8 0 0 1 8,8 v24 a8,8 0 0 1 -8,8 h-26 l-12,10 v-10 h-10 a8,8 0 0 1 -8,-8 v-24 a8,8 0 0 1 8,-8 z" />
+    <!-- Brilho grande -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,38 C51.5,46 53,47.5 61,49 C53,50.5 51.5,52 50,60 C48.5,52 47,50.5 39,49 C47,47.5 48.5,46 50,38 Z" />
+    <!-- Brilho pequeno -->
+    <path
+        android:fillColor="#E879F9"
+        android:pathData="M66,52 C66.8,56 67.6,56.8 71.5,57.5 C67.6,58.2 66.8,59 66,63 C65.2,59 64.4,58.2 60.5,57.5 C64.4,56.8 65.2,56 66,52 Z" />
+</vector>

@@ -1,0 +1,126 @@
+package com.cysarnujon.chatcode.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.cysarnujon.chatcode.core.Agent
+import com.cysarnujon.chatcode.core.Codec
+import com.cysarnujon.chatcode.core.Conversation
+import com.cysarnujon.chatcode.core.DEFAULT_AGENTS
+import com.cysarnujon.chatcode.core.DEFAULT_PROVIDERS
+import com.cysarnujon.chatcode.core.MemoryItem
+import com.cysarnujon.chatcode.core.Provider
+import com.cysarnujon.chatcode.core.ToolPolicy
+import java.io.File
+
+/**
+ * Tudo que o app guarda no aparelho. As chaves de API ficam criptografadas
+ * e nunca saem daqui (só vão para o provedor escolhido).
+ */
+class Store(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences =
+        appContext.getSharedPreferences("chatcode", Context.MODE_PRIVATE)
+
+    private val secure: SharedPreferences by lazy {
+        try {
+            val key = MasterKey.Builder(appContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            EncryptedSharedPreferences.create(
+                appContext, "chatcode_chaves", key,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            // Aparelhos com o cofre de chaves quebrado: guarda no modo privado do app.
+            appContext.getSharedPreferences("chatcode_chaves_simples", Context.MODE_PRIVATE)
+        }
+    }
+
+    private val conversationsFile = File(appContext.filesDir, "conversas.json")
+
+    // ---- Chaves ----
+    fun getKey(providerId: String): String? =
+        secure.getString("chave_$providerId", null)?.takeIf { it.isNotBlank() }
+
+    fun setKey(providerId: String, key: String?) {
+        if (key.isNullOrBlank()) secure.edit().remove("chave_$providerId").apply()
+        else secure.edit().putString("chave_$providerId", key.trim()).apply()
+    }
+
+    // ---- Provedores ----
+    fun loadProviders(): List<Provider> {
+        val saved = Codec.decodeProviders(prefs.getString("provedores", null))
+        if (saved.isEmpty()) return DEFAULT_PROVIDERS
+        // Garante que os provedores sem chave continuem existindo.
+        val missing = DEFAULT_PROVIDERS.filter { d -> saved.none { it.id == d.id } && !isRemovedDefault(d.id) }
+        return saved + missing
+    }
+
+    fun saveProviders(list: List<Provider>) {
+        prefs.edit().putString("provedores", Codec.encodeProviders(list)).apply()
+    }
+
+    private fun isRemovedDefault(id: String) = prefs.getStringSet("padroes_removidos", emptySet())!!.contains(id)
+
+    // ---- Agentes ----
+    fun loadAgents(): List<Agent> {
+        val saved = Codec.decodeAgents(prefs.getString("agentes", null))
+        if (saved.isEmpty()) return DEFAULT_AGENTS
+        val missing = DEFAULT_AGENTS.filter { d -> saved.none { it.id == d.id } }
+        return saved + missing
+    }
+
+    fun saveAgents(list: List<Agent>) {
+        prefs.edit().putString("agentes", Codec.encodeAgents(list)).apply()
+    }
+
+    // ---- Escolhas ----
+    var activeProviderId: String
+        get() = prefs.getString("provedor_ativo", "kilo") ?: "kilo"
+        set(v) = prefs.edit().putString("provedor_ativo", v).apply()
+
+    var activeModel: String
+        get() = prefs.getString("modelo_ativo", "kilo-auto/free") ?: ""
+        set(v) = prefs.edit().putString("modelo_ativo", v).apply()
+
+    var activeAgentId: String
+        get() = prefs.getString("agente_ativo", "principal") ?: "principal"
+        set(v) = prefs.edit().putString("agente_ativo", v).apply()
+
+    var brainInstructions: String
+        get() = prefs.getString("instrucoes", "") ?: ""
+        set(v) = prefs.edit().putString("instrucoes", v).apply()
+
+    var memoryEnabled: Boolean
+        get() = prefs.getBoolean("memoria_ligada", true)
+        set(v) = prefs.edit().putBoolean("memoria_ligada", v).apply()
+
+    var speakReplies: Boolean
+        get() = prefs.getBoolean("falar_respostas", false)
+        set(v) = prefs.edit().putBoolean("falar_respostas", v).apply()
+
+    fun loadMemory(): List<MemoryItem> = Codec.decodeMemory(prefs.getString("memoria", null))
+    fun saveMemory(list: List<MemoryItem>) = prefs.edit().putString("memoria", Codec.encodeMemory(list)).apply()
+
+    fun loadPolicies(): Map<String, ToolPolicy> = Codec.decodePolicies(prefs.getString("permissoes", null))
+    fun savePolicies(map: Map<String, ToolPolicy>) =
+        prefs.edit().putString("permissoes", Codec.encodePolicies(map)).apply()
+
+    // ---- Conversas ----
+    fun loadConversations(): List<Conversation> = try {
+        if (conversationsFile.exists()) Codec.decodeConversations(conversationsFile.readText()) else emptyList()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    @Synchronized
+    fun saveConversations(list: List<Conversation>) {
+        val tmp = File(conversationsFile.parentFile, "conversas.json.tmp")
+        tmp.writeText(Codec.encodeConversations(list))
+        if (!tmp.renameTo(conversationsFile)) {
+            conversationsFile.writeText(tmp.readText())
+            tmp.delete()
+        }
+    }
+}

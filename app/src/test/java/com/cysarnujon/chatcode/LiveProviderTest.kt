@@ -1,0 +1,105 @@
+package com.cysarnujon.chatcode
+
+import com.cysarnujon.chatcode.core.AgentRunner
+import com.cysarnujon.chatcode.core.BuiltinTools
+import com.cysarnujon.chatcode.core.DEFAULT_PROVIDERS
+import com.cysarnujon.chatcode.core.Endpoint
+import com.cysarnujon.chatcode.core.HistoryItem
+import com.cysarnujon.chatcode.core.LlmClient
+import com.cysarnujon.chatcode.core.ToolPolicy
+import com.cysarnujon.chatcode.core.Toolkit
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * Testes de verdade, pela internet, com o provedor Kilo (sem chave).
+ * Rodam no GitHub Actions; pule com -DsemInternet=true.
+ */
+class LiveProviderTest {
+    private val client = LlmClient()
+    private val kilo = DEFAULT_PROVIDERS.first { it.id == "kilo" }
+    private val endpoint = Endpoint(kilo.baseUrl, null)
+
+    private fun online() = assumeTrue(System.getProperty("semInternet") != "true")
+
+    /** Tenta os modelos do Kilo em ordem até um responder. */
+    private fun <T> withAnyModel(block: (String) -> T): T {
+        val errors = mutableListOf<String>()
+        for (model in kilo.models) {
+            try {
+                return block(model)
+            } catch (e: Exception) {
+                errors += "$model: ${LlmClient.friendlyError(e)}"
+            }
+        }
+        throw AssertionError("Nenhum modelo do Kilo respondeu: $errors")
+    }
+
+    @Test fun kiloListaModelos() {
+        online()
+        val models = client.listModels(endpoint)
+        println("Kilo: ${models.size} modelos; ex.: ${models.take(5)}")
+        assertTrue(models.isNotEmpty())
+    }
+
+    @Test fun kiloRespondeEmTempoReal() {
+        online()
+        val text = withAnyModel { model ->
+            val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", "Responda só com a palavra: funcionando"))
+            val r = client.complete(endpoint, model, msgs, null, null, {}, {})
+            println("[$model] $r")
+            check(r.text.isNotBlank()) { "resposta vazia" }
+            r.text
+        }
+        assertTrue(text.isNotBlank())
+    }
+
+    @Test fun agentePrincipalComFerramentasNoKilo() = runBlocking {
+        online()
+        val toolkit = Toolkit(BuiltinTools()) { "ok" }
+        val specs = toolkit.specs(
+            setOf("calculadora", "data_hora"),
+            mapOf("calculadora" to ToolPolicy.LIBERADA, "data_hora" to ToolPolicy.LIBERADA),
+            emptyList(), null
+        )
+        val errors = mutableListOf<String>()
+        for (model in kilo.models) {
+            try {
+                val r = AgentRunner(client).run(
+                    endpoint, model,
+                    "Você é um assistente. Use a ferramenta calculadora para qualquer conta e responda em português.",
+                    listOf(HistoryItem("user", "Quanto é 1234 vezes 5678? Use a calculadora.")),
+                    specs, null, needsPermission = { false }, askPermission = { true }, onUpdate = {}
+                )
+                println("[$model] ferramentas=${r.tools.map { it.name + ":" + it.status }} texto=${r.text.take(300)}")
+                if (r.text.isNotBlank()) {
+                    // O número certo deve aparecer (com ou sem separador de milhar).
+                    val digits = r.text.replace(".", "").replace(",", "").replace(" ", "")
+                    if (digits.contains("7006652")) return@runBlocking
+                    errors += "$model: resposta sem o resultado certo"
+                } else errors += "$model: resposta vazia"
+            } catch (e: Exception) {
+                errors += "$model: ${LlmClient.friendlyError(e)}"
+            }
+        }
+        throw AssertionError("Nenhum modelo do Kilo fez a conta com a ferramenta: $errors")
+    }
+
+    @Test fun buscaNaInternet() {
+        online()
+        val results = BuiltinTools().search("Kotlin linguagem de programação")
+        println("Busca: ${results.map { it.title + " | " + it.url }}")
+        assertTrue(results.isNotEmpty())
+    }
+
+    @Test fun abrePagina() {
+        online()
+        val out = JSONObject(BuiltinTools().openPage("https://pt.wikipedia.org/wiki/Kotlin"))
+        println("Página: ${out.optString("titulo")} (${out.optString("texto").length} letras)")
+        assertTrue(out.optString("texto").contains("Kotlin"))
+    }
+}

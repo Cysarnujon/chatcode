@@ -1,0 +1,121 @@
+name: Compilar, testar e publicar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compilar:
+    name: Compilar o APK e rodar os testes do núcleo
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Plataforma Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Compilar
+        run: gradle assembleDebug assembleDebugAndroidTest --stacktrace
+      - name: Testes do núcleo (sem internet e com o Kilo pela internet)
+        run: gradle testDebugUnitTest --stacktrace
+      - name: Guardar o APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatcode-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Guardar o APK de teste
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatcode-apk-teste
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Relatório dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-testes-nucleo
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+  testar-no-emulador:
+    name: Testar as telas num emulador Android
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Ligar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Plataforma Android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Rodar os testes de tela
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: gradle connectedDebugAndroidTest --stacktrace
+      - name: Relatório dos testes de tela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-testes-tela
+          path: app/build/reports/androidTests/
+          if-no-files-found: ignore
+
+  publicar:
+    name: Publicar a versão em Releases
+    needs: [compilar, testar-no-emulador]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chatcode-apk
+      - name: Criar a Release (só se a versão for nova)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          TAG="v$VERSION"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "A versão $TAG já foi publicada. Nada a fazer."
+            exit 0
+          fi
+          mv app-debug.apk "chatcode-$TAG.apk"
+          NOTES_FILE=notas/$VERSION.md
+          if [ -f "$NOTES_FILE" ]; then NOTES=$(cat "$NOTES_FILE"); else NOTES="Nova versão do ChatCode."; fi
+          gh release create "$TAG" "chatcode-$TAG.apk" --title "ChatCode $TAG" --notes "$NOTES"
