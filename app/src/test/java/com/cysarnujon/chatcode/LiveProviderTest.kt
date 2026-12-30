@@ -125,3 +125,17 @@ class LiveGithubListaTest {
         assertTrue(out.toString(), out.optJSONArray("repositorios")?.toString()?.contains("chatcode") == true)
     }
 }
+
+class LiveGithubCodigoTest {
+    @org.junit.Test fun arvoreEBuscaNoRepositorioDeVerdade() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val gh = com.cysarnujon.chatcode.core.GithubClient({ token })
+        val tree = JSONObject(gh.listTree(JSONObject().put("repositorio", "Cysarnujon/chatcode").put("filtro", "GithubClient")))
+        println("GitHub árvore: ${tree.toString().take(300)}")
+        assertTrue(tree.toString(), tree.optJSONArray("arquivos")?.toString()?.contains("core/GithubClient.kt") == true)
+        val found = JSONObject(gh.searchCode(JSONObject().put("repositorio", "Cysarnujon/chatcode").put("busca", "fun normalizeRepo").put("pasta", "app/src/main")))
+        println("GitHub busca: ${found.toString().take(300)}")
+        assertTrue(found.toString(), found.optJSONArray("resultados")?.toString()?.contains("GithubClient.kt") == true)
+    }
+}

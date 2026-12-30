@@ -104,6 +104,29 @@ class Toolkit(
                 )
             ) { args -> github.readFile(args) }
             out += ToolSpec(
+                "github_arvore",
+                "Lista todos os arquivos de um repositório (a árvore de pastas inteira). Use antes de mexer num projeto para saber onde está cada coisa.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("pasta", "string", "Só esta pasta (opcional)"),
+                    Triple("filtro", "string", "Só caminhos que contenham este texto (opcional)"),
+                    Triple("ramo", "string", "Ramo (opcional)"),
+                    required = listOf("repositorio")
+                )
+            ) { args -> github.listTree(args) }
+            out += ToolSpec(
+                "github_buscar_codigo",
+                "Procura um texto dentro de todos os arquivos de um repositório e devolve arquivo, linha e trecho de cada ocorrência.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("busca", "string", "Texto a procurar (sem diferenciar maiúsculas)"),
+                    Triple("pasta", "string", "Só nesta pasta (opcional)"),
+                    Triple("extensao", "string", "Só arquivos com esta extensão, por exemplo kt (opcional)"),
+                    Triple("ramo", "string", "Ramo (opcional)"),
+                    required = listOf("repositorio", "busca")
+                )
+            ) { args -> github.searchCode(args) }
+            out += ToolSpec(
                 "github_listar_issues", "Lista as issues abertas de um repositório.",
                 schema(Triple("repositorio", "string", "dono/nome"))
             ) { args -> github.listIssues(args) }
@@ -121,6 +144,12 @@ class Toolkit(
                     required = listOf("repositorio", "caminho", "conteudo", "mensagem")
                 )
             ) { args -> github.saveFile(args) }
+            out += ToolSpec(
+                "github_editar_varios",
+                "Muda vários arquivos de um repositório num commit só: edita trechos, cria, substitui ou apaga arquivos. " +
+                    "Confere tudo antes; se um item falhar, nada é mudado. A pessoa precisa aprovar.",
+                editManySchema()
+            ) { args -> github.editMany(args) }
             out += ToolSpec(
                 "github_abrir_issue", "Abre uma issue num repositório do GitHub. A pessoa precisa aprovar.",
                 schema(
@@ -192,3 +221,57 @@ fun Toolkit.Companion.planSteps(records: List<ToolRecord>): List<Pair<String, Bo
         }
     }.getOrDefault(emptyList())
 }
+
+/** Esquema da ferramenta que muda vários arquivos num commit. */
+internal fun editManySchema(): JSONObject {
+    val swap = JSONObject().put("type", "object").put(
+        "properties", JSONObject()
+            .put("de", JSONObject().put("type", "string").put("description", "Trecho exato que existe hoje no arquivo (uma vez só)"))
+            .put("para", JSONObject().put("type", "string").put("description", "Texto novo no lugar do trecho"))
+    ).put("required", JSONArray().put("de").put("para"))
+    val file = JSONObject().put("type", "object").put(
+        "properties", JSONObject()
+            .put("caminho", JSONObject().put("type", "string").put("description", "Caminho do arquivo"))
+            .put("trocas", JSONObject().put("type", "array").put("items", swap).put("description", "Trocas de trechos (para editar um arquivo que existe)"))
+            .put("conteudo", JSONObject().put("type", "string").put("description", "Conteúdo completo (para criar ou substituir o arquivo)"))
+            .put("apagar", JSONObject().put("type", "boolean").put("description", "true para apagar o arquivo"))
+    ).put("required", JSONArray().put("caminho"))
+    return JSONObject().put("type", "object").put(
+        "properties", JSONObject()
+            .put("repositorio", JSONObject().put("type", "string").put("description", "dono/nome"))
+            .put("mensagem", JSONObject().put("type", "string").put("description", "Mensagem do commit, em português"))
+            .put("ramo", JSONObject().put("type", "string").put("description", "Ramo (opcional; padrão do repositório)"))
+            .put("arquivos", JSONObject().put("type", "array").put("items", file).put("description", "Os arquivos a mudar"))
+    ).put("required", JSONArray().put("repositorio").put("mensagem").put("arquivos"))
+}
+
+/** Texto que o cartão de permissão mostra para a pessoa conferir antes de aprovar. */
+fun permissionPreview(name: String, argsJson: String): String = runCatching {
+    val o = JSONObject(argsJson)
+    if (name != "github_editar_varios") return@runCatching o.optString("conteudo").ifBlank { o.optString("texto") }
+    val files = o.optJSONArray("arquivos") ?: JSONArray(o.optString("arquivos"))
+    buildString {
+        for (i in 0 until files.length()) {
+            val f = files.optJSONObject(i) ?: continue
+            val path = f.optString("caminho").ifBlank { f.optString("path") }
+            if (isNotEmpty()) append("\n\n")
+            when {
+                f.optBoolean("apagar") -> append("• Apagar ").append(path)
+                f.has("trocas") -> {
+                    val swaps = f.optJSONArray("trocas") ?: JSONArray(f.optString("trocas"))
+                    append("• Editar ").append(path).append(" (").append(swaps.length()).append(if (swaps.length() == 1) " troca)" else " trocas)")
+                    for (k in 0 until swaps.length()) {
+                        val sw = swaps.optJSONObject(k) ?: continue
+                        append("\n  − ").append(sw.optString("de").trim().take(160))
+                        append("\n  + ").append(sw.optString("para").trim().take(160))
+                    }
+                }
+                else -> {
+                    val c = f.optString("conteudo")
+                    append("• Gravar ").append(path).append(" (").append(c.lines().size).append(" linhas)")
+                    append("\n").append(c.take(200))
+                }
+            }
+        }
+    }
+}.getOrDefault("")

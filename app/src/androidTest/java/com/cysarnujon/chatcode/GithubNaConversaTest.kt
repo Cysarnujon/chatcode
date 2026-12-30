@@ -101,4 +101,39 @@ class GithubNaConversaTest {
         assertTrue("faltou a lista de repositórios: $second", second.contains("chatcode"))
         assertTrue("faltou o README: ${second.take(500)}", second.contains("App Android de chat com agentes"))
     }
+
+    @Test fun agenteDeCodigoVeAsPastasBuscaEPedeOSimParaEditar() {
+        server.enqueue(
+            sse(
+                toolCall(0, "c1", "github_arvore", JSONObject().put("filtro", "GithubClient")),
+                toolCall(1, "c2", "github_buscar_codigo", JSONObject().put("busca", "fun normalizeRepo").put("pasta", "app/src/main"))
+            )
+        )
+        val edit = JSONObject().put("mensagem", "Teste que deve ser recusado").put(
+            "arquivos", JSONArray().put(
+                JSONObject().put("caminho", "README.md").put("trocas", JSONArray().put(JSONObject().put("de", "ChatCode").put("para", "ChatCode!")))
+            )
+        )
+        server.enqueue(sse(toolCall(0, "c3", "github_editar_varios", edit)))
+        server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Tudo bem, não mudei nada."))))))
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Ache onde normaliza o repositório")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
+        rule.onNodeWithTag("ferramenta:github_arvore:ok", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("ferramenta:github_buscar_codigo:ok", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("previa_mudanca", useUnmergedTree = true).assertExists()
+        rule.onNode(androidx.compose.ui.test.hasText("Editar README.md", substring = true), useUnmergedTree = true).assertExists()
+
+        rule.onNode(androidx.compose.ui.test.hasText("Recusar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
+        rule.onNodeWithTag("ferramenta:github_editar_varios:recusada", useUnmergedTree = true).assertExists()
+
+        server.takeRequest()
+        val second = server.takeRequest().body.readUtf8()
+        assertTrue("faltou a árvore: ${second.take(800)}", second.contains("core/GithubClient.kt"))
+        assertTrue("faltou a busca: ${second.take(800)}", second.contains("fun normalizeRepo"))
+    }
 }
+

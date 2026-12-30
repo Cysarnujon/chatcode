@@ -16,6 +16,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -652,7 +654,7 @@ private fun ToolRow(r: ToolRecord) {
 
 private fun toolSummary(r: ToolRecord): String = runCatching {
     val o = org.json.JSONObject(r.arguments)
-    listOf("consulta", "link", "expressao", "fato", "agente", "tarefa", "repositorio", "caminho", "titulo", "mensagem").mapNotNull { k ->
+    listOf("consulta", "link", "expressao", "fato", "agente", "tarefa", "repositorio", "ramo", "caminho", "pasta", "busca", "filtro", "titulo", "mensagem").mapNotNull { k ->
         o.optString(k).takeIf { it.isNotBlank() }
     }.joinToString(" — ")
 }.getOrDefault("")
@@ -676,14 +678,14 @@ private fun PermissionCard(
             Spacer(Modifier.height(4.dp))
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
         }
-        val preview = runCatching { org.json.JSONObject(record.arguments).optString("conteudo").ifBlank { org.json.JSONObject(record.arguments).optString("texto") } }.getOrDefault("")
+        val preview = com.cysarnujon.chatcode.core.permissionPreview(record.name, record.arguments)
         if (preview.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                preview.take(600) + if (preview.length > 600) "\n[…]" else "",
+                preview.take(3000) + if (preview.length > 3000) "\n[…]" else "",
                 style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Palette.Surface).padding(8.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Palette.Surface).verticalScroll(rememberScrollState()).padding(8.dp).testTag("previa_mudanca")
             )
         }
         val isChange = ToolNames.groupOf(record.name) == ToolNames.GITHUB_MUDAR

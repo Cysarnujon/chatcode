@@ -64,8 +64,8 @@ object ToolNames {
     val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, GITHUB_LER, GITHUB_MUDAR)
 
     /** Funções que o modelo chama e o grupo de cada uma. */
-    val GITHUB_READ_FUNCS = listOf("github_listar_repositorios", "github_ler_arquivo", "github_listar_issues")
-    val GITHUB_WRITE_FUNCS = listOf("github_salvar_arquivo", "github_abrir_issue")
+    val GITHUB_READ_FUNCS = listOf("github_listar_repositorios", "github_arvore", "github_ler_arquivo", "github_buscar_codigo", "github_listar_issues")
+    val GITHUB_WRITE_FUNCS = listOf("github_salvar_arquivo", "github_editar_varios", "github_abrir_issue")
 
     fun groupOf(function: String): String = when (function) {
         in GITHUB_READ_FUNCS -> GITHUB_LER
@@ -90,6 +90,9 @@ object ToolNames {
         GITHUB_MUDAR -> "GitHub: mudar"
         "github_listar_repositorios" -> "GitHub: listar repositórios"
         "github_ler_arquivo" -> "GitHub: ler arquivo"
+        "github_arvore" -> "GitHub: ver as pastas"
+        "github_buscar_codigo" -> "GitHub: buscar no código"
+        "github_editar_varios" -> "GitHub: editar arquivos"
         "github_listar_issues" -> "GitHub: ver issues"
         "github_salvar_arquivo" -> "GitHub: salvar arquivo"
         "github_abrir_issue" -> "GitHub: abrir issue"
