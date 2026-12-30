@@ -72,9 +72,23 @@ class GithubNaConversaTest {
         assertTrue("faltou $tag. O que as ferramentas devolveram: ${sent.substringAfter("tool: ", "").take(2500)}", ok)
     }
 
+    /** O emulador às vezes demora para ter internet de verdade (o nome resolve para 127.x). Espera até 60 s. */
+    private fun waitForGithubDns() {
+        val until = System.currentTimeMillis() + 60_000
+        var last = ""
+        while (System.currentTimeMillis() < until) {
+            val addr = runCatching { java.net.InetAddress.getByName("api.github.com") }.getOrNull()
+            last = addr?.hostAddress ?: "sem resposta"
+            if (addr != null && !addr.isLoopbackAddress) return
+            Thread.sleep(2000)
+        }
+        throw AssertionError("O emulador ficou sem internet: api.github.com resolve para $last")
+    }
+
     @Before fun setUp() {
         val token = InstrumentationRegistry.getArguments().getString("githubToken").orEmpty()
         assumeTrue("Sem token do GitHub para o teste", token.isNotBlank())
+        waitForGithubDns()
         server = MockWebServer(); server.start()
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         ctx.getSharedPreferences("chatcode", 0).edit().clear().commit()
@@ -139,7 +153,7 @@ class GithubNaConversaTest {
         rule.onNode(hasContentDescription("Enviar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
         rule.onNodeWithTag("previa_mudanca", useUnmergedTree = true).assertExists()
-        rule.onNode(androidx.compose.ui.test.hasText("Editar README.md", substring = true), useUnmergedTree = true).assertExists()
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Editar README.md", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
 
         rule.onNode(androidx.compose.ui.test.hasText("Recusar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
@@ -161,7 +175,7 @@ class GithubNaConversaTest {
         rule.onNodeWithTag("campo_mensagem").performTextInput("Crie um ramo para a melhoria")
         rule.onNode(hasContentDescription("Enviar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
-        rule.onNode(androidx.compose.ui.test.hasText("teste-que-sera-recusado", substring = true), useUnmergedTree = true).assertExists()
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("teste-que-sera-recusado", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNode(androidx.compose.ui.test.hasText("Recusar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
         rule.onNodeWithTag("ferramenta:github_criar_ramo:recusada", useUnmergedTree = true).assertExists()
