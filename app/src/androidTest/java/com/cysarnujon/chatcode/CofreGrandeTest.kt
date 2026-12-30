@@ -76,9 +76,7 @@ class CofreGrandeTest {
         rule.onNodeWithTag("menu_pastas").performClick()
         rule.onNodeWithTag("adicionar_pasta").performClick()
         val device = UiDevice.getInstance(inst)
-        var folder = device.wait(Until.findObject(By.text("CofreGrande")), 40_000)
-        if (folder == null) { device.findObject(By.text(Pattern.compile("Documents|Documentos")))?.click(); folder = device.wait(Until.findObject(By.text("CofreGrande")), 15_000) }
-        assertTrue("o seletor não mostrou o CofreGrande", folder != null)
+        val folder = findFolderInPicker(device, "CofreGrande")
         folder.click()
         device.wait(Until.findObject(By.text(Pattern.compile("(?i)use this folder|usar esta pasta"))), 10_000)!!.click()
         device.wait(Until.findObject(By.text(Pattern.compile("(?i)allow|permitir"))), 10_000)!!.click()

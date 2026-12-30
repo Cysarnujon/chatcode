@@ -118,15 +118,7 @@ class PastasTest {
 
         val device = UiDevice.getInstance(inst)
         // O seletor às vezes abre devagar no emulador, ou em outra pasta: procura a pasta e, se preciso, entra em Documentos.
-        var folder = device.wait(Until.findObject(By.text("CofreTeste")), 40_000)
-        if (folder == null) {
-            device.findObject(By.text(Pattern.compile("Documents|Documentos")))?.click()
-            folder = device.wait(Until.findObject(By.text("CofreTeste")), 15_000)
-        }
-        if (folder == null) {
-            val shown = device.findObjects(By.textContains("")).mapNotNull { it.text }.filter { it.isNotBlank() }.take(30)
-            throw AssertionError("o seletor não mostrou a pasta CofreTeste. Na tela: $shown")
-        }
+        val folder = findFolderInPicker(device, "CofreTeste")
         folder.click()
         device.wait(Until.findObject(By.text(Pattern.compile("(?i)use this folder|usar esta pasta"))), 10_000)!!.click()
         device.wait(Until.findObject(By.text(Pattern.compile("(?i)allow|permitir"))), 10_000)!!.click()
