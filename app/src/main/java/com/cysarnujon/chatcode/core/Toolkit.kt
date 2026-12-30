@@ -8,6 +8,9 @@ class Toolkit(
     private val builtin: BuiltinTools,
     private val github: GithubClient? = null,
     private val notes: NotesTools? = null,
+    private val quotes: Quotes? = null,
+    /** Arquivos anexados na conversa atual: nome e texto. */
+    private val attachments: () -> List<Pair<String, String>> = { emptyList() },
     private val saveMemory: (String) -> String
 ) {
     companion object {
@@ -285,6 +288,31 @@ class Toolkit(
             ) { args -> github.openIssue(args) }
         }
 
+        if (quotes != null && on(ToolNames.COTACOES)) {
+            out += ToolSpec(
+                "cotacao_moedas", "Cotação agora de moedas e cripto em reais (dólar, euro, libra, bitcoin…).",
+                schema(Triple("moedas", "string", "Códigos separados por vírgula, por exemplo USD,EUR,BTC"))
+            ) { args -> quotes.currencies(args) }
+            out += ToolSpec(
+                "indicadores_brasil",
+                "Indicadores oficiais do Banco Central: selic, cdi, ipca, ipca_12m, igpm, dolar_ptax, euro_ptax, desemprego.",
+                schema(
+                    Triple("indicadores", "string", "Separados por vírgula, por exemplo selic,ipca_12m"),
+                    Triple("ultimos", "integer", "Quantos valores mais recentes (1 a 24; padrão 1)"),
+                    required = listOf("indicadores")
+                )
+            ) { args -> quotes.indicators(args) }
+            out += ToolSpec(
+                "cotacao_acoes", "Cotação de ações, FIIs, ETFs e índices da B3 e do exterior (por exemplo PETR4, MXRF11, ^BVSP, AAPL). Pode ter atraso.",
+                schema(Triple("codigos", "string", "Códigos separados por vírgula"))
+            ) { args -> quotes.stocks(args) }
+        }
+        if (on(ToolNames.ANEXOS)) {
+            out += ToolSpec(
+                "ler_anexo", "Lê um arquivo anexado nesta conversa, por partes de $ATTACH_CHUNK caracteres.",
+                schema(Triple("nome", "string", "Nome do arquivo (opcional; o mais recente)"), Triple("inicio", "integer", "Posição de onde ler (padrão 0)"), required = listOf())
+            ) { args -> readAttachment(attachments(), args) }
+        }
         if (notes != null && on(ToolNames.PASTAS_LER)) {
             out += ToolSpec(
                 "notas_listar", "Lista as notas e arquivos das pastas escolhidas (por exemplo o cofre do Obsidian), as mais recentes primeiro.",
@@ -476,4 +504,18 @@ fun notesWorkflow(toolNames: Set<String>): String {
     return "\n\nNotas: as ferramentas notas_ trabalham nas pastas que a pessoa escolheu no app (como o cofre do Obsidian). " +
         "Busque e leia antes de responder sobre as notas; não invente o que uma nota diz." +
         (if ("notas_editar" in toolNames) " Para mudar, use trocas de trechos exatos, preserve as propriedades do topo e diga antes o que vai mudar; a pessoa aprova cada mudança." else "")
+}
+
+/** Lê uma parte de um arquivo anexado na conversa. */
+fun readAttachment(files: List<Pair<String, String>>, args: JSONObject): String {
+    if (files.isEmpty()) return JSONObject().put("erro", "Não há arquivo anexado nesta conversa. Peça para a pessoa anexar pelo botão +.").toString()
+    val name = args.optString("nome").trim()
+    val file = (if (name.isBlank()) null else files.lastOrNull { it.first.equals(name, true) } ?: files.lastOrNull { it.first.contains(name, true) })
+        ?: files.last()
+    val start = args.optInt("inicio", 0).coerceIn(0, file.second.length)
+    val part = file.second.substring(start, minOf(file.second.length, start + ATTACH_CHUNK))
+    val next = start + part.length
+    return JSONObject().put("arquivo", file.first).put("inicio", start).put("fim", next).put("total", file.second.length)
+        .put("texto", part).apply { if (next < file.second.length) put("dica", "Para continuar, use inicio=$next.") }
+        .put("arquivos_na_conversa", JSONArray(files.map { it.first }.distinct())).toString()
 }

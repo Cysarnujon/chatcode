@@ -189,3 +189,20 @@ class LiveGithubReleasesTest {
         assertTrue(out.toString(), out.optJSONArray("releases")?.toString()?.contains("chatcode-v1.0.") == true)
     }
 }
+
+class LiveCotacoesTest {
+    private fun online() = org.junit.Assume.assumeTrue(System.getProperty("semInternet") != "true")
+    @org.junit.Test fun dolarSelicEAcaoDeVerdade() {
+        online()
+        val q = com.cysarnujon.chatcode.core.Quotes()
+        val usd = JSONObject(q.currencies(JSONObject().put("moedas", "USD")))
+        println("Cotação USD: $usd")
+        assertTrue(usd.toString(), usd.getJSONArray("cotacoes_em_reais").getJSONObject(0).optDouble("venda") > 1)
+        val selic = JSONObject(q.indicators(JSONObject().put("indicadores", "selic")))
+        println("Selic: $selic")
+        assertTrue(selic.toString(), selic.getJSONArray("indicadores").getJSONObject(0).getJSONArray("valores").getJSONObject(0).optDouble("valor") > 0)
+        val petr = JSONObject(q.stocks(JSONObject().put("codigos", "PETR4")))
+        println("PETR4: $petr")
+        assertTrue(petr.toString(), petr.getJSONArray("cotacoes").getJSONObject(0).optDouble("preco") > 0)
+    }
+}

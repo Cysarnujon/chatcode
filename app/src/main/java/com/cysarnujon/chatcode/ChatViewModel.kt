@@ -56,7 +56,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val notes = com.cysarnujon.chatcode.core.NotesTools({
         store.folders.takeIf { it.isNotEmpty() }?.let { com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), it) }
     })
-    private val toolkit = Toolkit(builtin, github, notes) { fact -> rememberFact(fact) }
+    private val toolkit = Toolkit(
+        builtin, github, notes, com.cysarnujon.chatcode.core.Quotes(),
+        attachments = {
+            currentConversation()?.messages.orEmpty().mapNotNull { m -> m.fileName?.let { n -> m.fileText?.let { n to it } } }
+        }
+    ) { fact -> rememberFact(fact) }
 
     var providers by mutableStateOf(store.loadProviders()); private set
     var agents by mutableStateOf(store.loadAgents()); private set
@@ -136,7 +141,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun newChat() {
         if (sending) stop()
         currentId = null
-        pendingImage = null
+        pendingImage = null; pendingFileName = null; pendingFileText = null
     }
 
     fun openConversation(id: String) {
@@ -185,6 +190,37 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeImage() { pendingImage = null }
 
+    var pendingFileName by mutableStateOf<String?>(null); private set
+    private var pendingFileText: String? = null
+
+    /** Lê o arquivo escolhido e tira o texto dele (PDF, Word, Excel, PowerPoint, texto). */
+    fun attachFile(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = app.contentResolver
+                    var name = "arquivo"; var size = -1L
+                    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) { name = c.getString(0) ?: name; if (!c.isNull(1)) size = c.getLong(1) }
+                    }
+                    if (size > 30L * 1024 * 1024) error("O arquivo tem mais de 30 MB. Mande um arquivo menor.")
+                    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Não consegui abrir o arquivo.")
+                    val mime = resolver.getType(uri)
+                    val text = if (name.endsWith(".pdf", true) || mime == "application/pdf") com.cysarnujon.chatcode.data.PdfText.extract(app, bytes)
+                        else com.cysarnujon.chatcode.core.FileText.extract(name, mime, bytes)
+                    name to text
+                }
+            }
+            result.onSuccess { (name, text) ->
+                pendingFileName = name; pendingFileText = text
+                notice = "Arquivo pronto: $name (${text.length} caracteres)."
+            }.onFailure { notice = it.message ?: "Não consegui ler o arquivo." }
+        }
+    }
+
+    fun removeFile() { pendingFileName = null; pendingFileText = null }
+
     private fun imageToDataUrl(uri: Uri): String {
         val resolver = getApplication<Application>().contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -206,22 +242,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (sending) return false
         val clean = text.trim()
         val image = pendingImage
-        if (clean.isEmpty() && image == null) return false
+        val fileName = pendingFileName
+        val fileText = pendingFileText
+        if (clean.isEmpty() && image == null && fileName == null) return false
         if (activeProvider() == null || activeModel.isBlank()) {
             notice = "Escolha um modelo no seletor de baixo."
             return false
         }
         val existing = currentConversation()
         val conv = existing ?: Conversation().also { if (temporaryMode) temporaryIds += it.id }
-        val userMsg = ChatMessage(role = "user", text = clean, imageDataUrl = image)
+        val userMsg = ChatMessage(role = "user", text = clean, imageDataUrl = image, fileName = fileName, fileText = fileText)
         val updated = conv.copy(
-            title = conv.title.ifBlank { autoTitle(clean.ifBlank { "Imagem" }) },
+            title = conv.title.ifBlank { autoTitle(clean.ifBlank { fileName ?: "Imagem" }) },
             messages = conv.messages + userMsg,
             updatedAt = System.currentTimeMillis()
         )
         conversations = listOf(updated) + conversations.filterNot { it.id == updated.id }
         currentId = updated.id
         pendingImage = null
+        pendingFileName = null; pendingFileText = null
         persist()
         runAssistant(updated.id)
         return true
@@ -265,9 +304,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val conv = conversations.first { it.id == convId }
             val visible = conv.messages.filterNot { it.error }.takeLast(40)
             val lastImageIdx = visible.indexOfLast { it.imageDataUrl != null }
+            val lastFileIdx = visible.indexOfLast { it.fileName != null }
             val history = visible.mapIndexed { i, m ->
-                // Só a imagem mais recente vai junto, para não pesar a conversa.
-                HistoryItem(m.role, m.text, if (i == lastImageIdx) m.imageDataUrl else null)
+                // Só a imagem e o arquivo mais recentes vão inteiros, para não pesar a conversa.
+                HistoryItem(m.role, com.cysarnujon.chatcode.core.messageWithAttachment(m.text, m.fileName, m.fileText, i == lastFileIdx),
+                    if (i == lastImageIdx) m.imageDataUrl else null)
             }
             val helpers = if (agent.id == "principal") agents.filter { it.id != agent.id } else emptyList()
             val specs = toolkit.specs(
@@ -277,7 +318,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val system = Toolkit.buildSystemPrompt(
                 agent, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
                 specs.map { it.name }.toSet(), helpers
-            ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet())
+            ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet())
             var finalText = ""
             try {
                 val (used, result) = runner.runWithFallback(

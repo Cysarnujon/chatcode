@@ -86,6 +86,17 @@ class Store(context: Context) {
             }
             prefs.edit().putInt("versao_ferramentas", 3).putString("agentes", Codec.encodeAgents(list)).apply()
         }
+        // Versão 4 (1.0.11): cotações e arquivos anexados.
+        if (prefs.getInt("versao_ferramentas", 1) < 4) {
+            list = list.map { a ->
+                when {
+                    !a.builtIn -> a
+                    a.id == "principal" || a.id == "analise" -> a.copy(tools = a.tools + setOf(ToolNames.COTACOES, ToolNames.ANEXOS))
+                    else -> a.copy(tools = a.tools + ToolNames.ANEXOS)
+                }
+            }
+            prefs.edit().putInt("versao_ferramentas", 4).putString("agentes", Codec.encodeAgents(list)).apply()
+        }
         return list
     }
 

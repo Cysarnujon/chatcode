@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.HistoryToggleOff
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -168,6 +169,9 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.attachImage(uri)
+    }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.attachFile(uri)
     }
 
     LaunchedEffect(vm.notice) {
@@ -290,6 +294,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
                     onAttach = {
                         pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
+                    onAttachFile = { pickFile.launch(arrayOf("*/*")) },
                     onMic = {
                         if (listening) { speech.stop(); listening = false }
                         else withMic {
@@ -469,6 +474,14 @@ private fun UserBubble(m: ChatMessage) {
         ) {
             m.imageDataUrl?.let {
                 DataImage(it, Modifier.size(180.dp).clip(RoundedCornerShape(14.dp)))
+                if (m.text.isNotBlank()) Spacer(Modifier.height(8.dp))
+            }
+            m.fileName?.let { name ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("anexo:$name")) {
+                    Icon(Icons.Filled.Description, contentDescription = null, tint = Palette.Text, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(name, style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                }
                 if (m.text.isNotBlank()) Spacer(Modifier.height(8.dp))
             }
             if (m.text.isNotBlank()) {
@@ -707,6 +720,7 @@ private fun Composer(
     listening: Boolean,
     onSend: () -> Unit,
     onAttach: () -> Unit,
+    onAttachFile: () -> Unit = {},
     onMic: () -> Unit,
     onOpenPage: (Page) -> Unit
 ) {
@@ -726,9 +740,36 @@ private fun Composer(
                 ) { Icon(Icons.Filled.Close, contentDescription = "Tirar imagem", modifier = Modifier.size(14.dp)) }
             }
         }
+        vm.pendingFileName?.let { name ->
+            Row(
+                Modifier.padding(start = 8.dp, top = 6.dp).clip(RoundedCornerShape(12.dp)).background(Palette.SurfaceHigh)
+                    .padding(horizontal = 10.dp, vertical = 6.dp).testTag("anexo_pendente"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Description, contentDescription = null, tint = Palette.Text, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(name, style = MaterialTheme.typography.bodySmall, color = Palette.Text, maxLines = 1)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Filled.Close, contentDescription = "Tirar arquivo", tint = Palette.Text,
+                    modifier = Modifier.size(16.dp).clickable { vm.removeFile() })
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 60.dp)) {
-            IconButton(onClick = onAttach) {
-                Icon(Icons.Filled.Add, contentDescription = "Anexar imagem", tint = Palette.Text, modifier = Modifier.size(30.dp).testTag("botao_anexar"))
+            var attachMenu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { attachMenu = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = "Anexar", tint = Palette.Text, modifier = Modifier.size(30.dp).testTag("botao_anexar"))
+                }
+                androidx.compose.material3.DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Imagem") }, modifier = Modifier.testTag("anexar_imagem"),
+                        onClick = { attachMenu = false; onAttach() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Arquivo (PDF, Word, Excel, texto)") }, modifier = Modifier.testTag("anexar_arquivo"),
+                        onClick = { attachMenu = false; onAttachFile() }
+                    )
+                }
             }
             Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
                 if (input.isEmpty()) {
@@ -748,7 +789,7 @@ private fun Composer(
             }
             when {
                 vm.sending -> RoundButton(Icons.Filled.Stop, "Parar") { vm.stop() }
-                input.isNotBlank() || vm.pendingImage != null -> RoundButton(Icons.Filled.ArrowUpward, "Enviar", onSend)
+                input.isNotBlank() || vm.pendingImage != null || vm.pendingFileName != null -> RoundButton(Icons.Filled.ArrowUpward, "Enviar", onSend)
                 else -> IconButton(onClick = onMic) {
                     Icon(
                         Icons.Filled.Mic, contentDescription = if (listening) "Parar de ouvir" else "Ditar pelo microfone",

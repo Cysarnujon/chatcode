@@ -67,6 +67,8 @@ object Codec {
     fun messageToJson(m: ChatMessage): JSONObject = JSONObject()
         .put("id", m.id).put("role", m.role).put("text", m.text).put("reasoning", m.reasoning)
         .put("image", m.imageDataUrl ?: JSONObject.NULL)
+        .put("arquivo", m.fileName ?: JSONObject.NULL)
+        .put("arquivo_texto", m.fileText ?: JSONObject.NULL)
         .put("tools", JSONArray().apply { m.tools.forEach { put(toolToJson(it)) } })
         .put("model", m.model).put("providerName", m.providerName).put("agentId", m.agentId)
         .put("error", m.error).put("createdAt", m.createdAt)
@@ -75,6 +77,8 @@ object Codec {
         id = o.str("id").ifBlank { newId() }, role = o.str("role"), text = o.str("text"),
         reasoning = o.str("reasoning"),
         imageDataUrl = if (o.isNull("image")) null else o.optString("image").takeIf { it.isNotBlank() },
+        fileName = if (o.isNull("arquivo")) null else o.optString("arquivo").takeIf { it.isNotBlank() },
+        fileText = if (o.isNull("arquivo_texto")) null else o.optString("arquivo_texto"),
         tools = o.optJSONArray("tools")?.let { arr -> (0 until arr.length()).map { toolFromJson(arr.getJSONObject(it)) } }
             ?: emptyList(),
         model = o.str("model"), providerName = o.str("providerName"), agentId = o.str("agentId"),

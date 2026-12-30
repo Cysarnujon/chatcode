@@ -50,6 +50,9 @@ data class ChatMessage(
     val text: String,
     val reasoning: String = "",
     val imageDataUrl: String? = null,
+    /** Arquivo anexado: o nome e o texto tirado dele. */
+    val fileName: String? = null,
+    val fileText: String? = null,
     val tools: List<ToolRecord> = emptyList(),
     val model: String = "",
     val providerName: String = "",
@@ -78,4 +81,17 @@ fun autoTitle(text: String): String {
     val clean = text.replace(Regex("\\s+"), " ").trim()
     if (clean.isEmpty()) return "Nova conversa"
     return if (clean.length <= 48) clean else clean.take(47).trimEnd() + "…"
+}
+
+/** Quanto do arquivo anexado vai direto na mensagem; o resto o agente lê com ler_anexo. */
+const val ATTACH_CHUNK = 12_000
+
+/** O texto que o modelo recebe para uma mensagem com arquivo anexado. */
+fun messageWithAttachment(text: String, fileName: String?, fileText: String?, full: Boolean): String {
+    if (fileName == null || fileText == null) return text
+    val head = "[Arquivo anexado: $fileName, ${fileText.length} caracteres]"
+    if (!full) return "$text\n\n$head (use ler_anexo para ler de novo)".trim()
+    val part = fileText.take(ATTACH_CHUNK)
+    val more = if (fileText.length > ATTACH_CHUNK) "\n[…continua. Use ler_anexo com inicio=$ATTACH_CHUNK para ler o resto.]" else ""
+    return ("$text\n\n$head\n```\n$part\n```$more").trim()
 }
