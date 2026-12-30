@@ -63,6 +63,10 @@ class SegundoPlanoTest {
     private fun notifications() = ctx.getSystemService(NotificationManager::class.java).activeNotifications.toList()
     private fun savedText() = runCatching { File(ctx.filesDir, "conversas.json").readText() }.getOrDefault("")
 
+    /** Corta a internet de verdade: modo avião e também Wi-Fi e dados (o Wi-Fi pode voltar sozinho no modo avião). */
+    private fun networkOff() { shell("cmd connectivity airplane-mode enable"); shell("svc wifi disable"); shell("svc data disable") }
+    private fun networkOn() { shell("svc wifi enable"); shell("svc data enable"); shell("cmd connectivity airplane-mode disable") }
+
     @Before fun setUp() {
         (ctx.applicationContext as ChatCodeApp).viewModelStore.clear()
         ctx.getSharedPreferences("chatcode", 0).edit().clear().commit()
@@ -76,7 +80,7 @@ class SegundoPlanoTest {
     }
 
     @After fun tearDown() {
-        shell("cmd connectivity airplane-mode disable")
+        networkOn()
         shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard")
         scenario?.close(); server?.shutdown()
         runBlocking { NetworkWaiter(ctx).awaitOnline(60_000) }
@@ -135,8 +139,10 @@ class SegundoPlanoTest {
         rule.onNode(hasContentDescription("Enviar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 30_000)
         // Corta a internet de verdade (modo avião) antes de continuar.
-        shell("cmd connectivity airplane-mode enable")
+        networkOff()
         rule.waitUntil(20_000) { !NetworkWaiter(ctx).isOnline() }
+        Thread.sleep(3000)
+        assertTrue("a internet devia continuar cortada", !NetworkWaiter(ctx).isOnline())
         rule.onNode(hasText("Permitir")).performClick()
 
         rule.waitUntil(30_000) { rule.onAllNodes(hasText("Sem internet", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -152,7 +158,7 @@ class SegundoPlanoTest {
         assertTrue("a notificação devia dizer que espera a internet: $note (serviço rodando: ${AgentService.running})", note?.contains("Sem internet") == true)
 
         val back = System.currentTimeMillis()
-        shell("cmd connectivity airplane-mode disable")
+        networkOn()
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 120_000)
         log("Retomou ${System.currentTimeMillis() - back} ms depois de a internet voltar")
         rule.onNode(hasText("Guardei: você prefere respostas curtas.", substring = true), useUnmergedTree = true).assertExists()
