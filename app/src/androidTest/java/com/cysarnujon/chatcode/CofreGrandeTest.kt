@@ -148,7 +148,7 @@ class CofreGrandeTest {
             fun sse(o: JSONObject) = MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: $o\n\ndata: [DONE]\n\n")
             server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("tool_calls", JSONArray().put(
                 JSONObject().put("index", 0).put("id", "c1").put("function", JSONObject().put("name", "notas_buscar").put("arguments", JSONObject().put("busca", "renda fixa").toString()))
-            ))))))
+            )))))))
             server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Achei 12 notas."))))))
             val scenario = ActivityScenario.launch(MainActivity::class.java)
             rule.onNodeWithTag("campo_mensagem").performTextInput("Quais notas falam de renda fixa?")
