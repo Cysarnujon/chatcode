@@ -579,6 +579,14 @@ private fun UpdatePage(vm: ChatViewModel, onBack: () -> Unit) {
                 }
             }) { Text("Verificar atualização") }
             if (status.isNotBlank()) Text(status, color = Palette.TextMuted)
+            val installMsg = com.cysarnujon.chatcode.update.InstallStatus.message
+            if (installMsg.isNotBlank()) {
+                Text(
+                    installMsg,
+                    color = if (com.cysarnujon.chatcode.update.InstallStatus.code in setOf(-1, 0)) Palette.Text else Palette.Danger,
+                    modifier = Modifier.testTag("status_instalacao")
+                )
+            }
             release?.let { rel ->
                 if (rel.notes.isNotBlank()) SectionCard { MarkdownText(rel.notes) }
                 PrimaryButton("Baixar e instalar ${rel.version}", Modifier.fillMaxWidth(), enabled = !busy) {
@@ -591,10 +599,10 @@ private fun UpdatePage(vm: ChatViewModel, onBack: () -> Unit) {
                     scope.launch {
                         try {
                             val file = withContext(Dispatchers.IO) { Updater.download(context, rel) { p -> progress = p } }
-                            status = "Download pronto. Confirme a instalação."
-                            Updater.install(context, file)
+                            status = "Download pronto. Abrindo o instalador do Android…"
+                            withContext(Dispatchers.IO) { com.cysarnujon.chatcode.update.SystemInstaller.install(context, file) }
                         } catch (e: Exception) {
-                            status = e.message ?: "Falhou o download."
+                            status = "Não deu certo: ${e.message ?: e.javaClass.simpleName}"
                         }
                         busy = false; progress = null
                     }
