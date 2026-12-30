@@ -152,6 +152,14 @@ class Toolkit(
                 )
             ) { args -> github.viewRun(args) }
             out += ToolSpec(
+                "github_ver_issue", "Mostra uma issue ou pull request com o texto e os últimos comentários.",
+                schema(Triple("repositorio", "string", "dono/nome"), Triple("numero", "integer", "Número da issue ou do pull request"))
+            ) { args -> github.viewIssue(args) }
+            out += ToolSpec(
+                "github_listar_releases", "Lista as últimas Releases (versões publicadas) de um repositório.",
+                schema(Triple("repositorio", "string", "dono/nome"))
+            ) { args -> github.listReleases(args) }
+            out += ToolSpec(
                 "github_listar_issues", "Lista as issues abertas de um repositório.",
                 schema(Triple("repositorio", "string", "dono/nome"))
             ) { args -> github.listIssues(args) }
@@ -224,6 +232,47 @@ class Toolkit(
                     required = listOf("repositorio", "linguagem", "codigo")
                 )
             ) { args -> kotlinx.coroutines.runInterruptible { github.runCode(args) } }
+            out += ToolSpec(
+                "github_comentar", "Comenta numa issue ou num pull request. A pessoa precisa aprovar.",
+                schema(Triple("repositorio", "string", "dono/nome"), Triple("numero", "integer", "Número da issue ou do pull request"),
+                    Triple("texto", "string", "O comentário, em português"))
+            ) { args -> github.comment(args) }
+            out += ToolSpec(
+                "github_fechar", "Fecha (ou reabre) uma issue ou um pull request sem juntar. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("numero", "integer", "Número da issue ou do pull request"),
+                    Triple("reabrir", "boolean", "true para reabrir em vez de fechar"),
+                    Triple("motivo", "string", "resolvido (padrão) ou nao_planejado, só para issue"),
+                    required = listOf("repositorio", "numero")
+                )
+            ) { args -> github.setState(args) }
+            out += ToolSpec(
+                "github_revisar_pr", "Revisa um pull request: aprova, pede mudanças ou comenta. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("numero", "integer", "Número do pull request"),
+                    Triple("decisao", "string", "aprovar, pedir_mudancas ou comentar"),
+                    Triple("texto", "string", "O que você achou do pull request"),
+                    required = listOf("repositorio", "numero", "decisao")
+                )
+            ) { args -> github.reviewPull(args) }
+            out += ToolSpec(
+                "github_criar_release", "Cria uma Release (versão publicada) com tag e notas. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("tag", "string", "Tag da versão, por exemplo v1.2.0"),
+                    Triple("titulo", "string", "Título da Release"),
+                    Triple("texto", "string", "Notas da versão: o que mudou"),
+                    Triple("ramo", "string", "Ramo ou commit de onde sai a tag (opcional; padrão do repositório)"),
+                    Triple("rascunho", "boolean", "true para criar como rascunho"),
+                    required = listOf("repositorio", "tag")
+                )
+            ) { args -> github.createRelease(args) }
+            out += ToolSpec(
+                "github_apagar_ramo", "Apaga um ramo que não é o principal (por exemplo depois de juntar o pull request). A pessoa precisa aprovar.",
+                schema(Triple("repositorio", "string", "dono/nome"), Triple("nome", "string", "Nome do ramo a apagar"))
+            ) { args -> github.deleteBranch(args) }
             out += ToolSpec(
                 "github_abrir_issue", "Abre uma issue num repositório do GitHub. A pessoa precisa aprovar.",
                 schema(
@@ -366,6 +415,7 @@ fun githubWorkflow(toolNames: Set<String>): String {
             append(" Só junte um pull request (github_juntar_pr) quando a pessoa pedir.")
             append(" Depois de um commit, confira o build com github_ver_actions; se falhou, leia o erro com github_ver_execucao, corrija e confira de novo.")
             append(" Para testar um trecho de código de verdade, rode com github_rodar_codigo em vez de supor a saída.")
+            append(" Antes de comentar ou revisar, leia a issue ou o pull request com github_ver_issue ou github_ver_pr. Depois de juntar um pull request, ofereça apagar o ramo dele.")
             append(" Antes de qualquer mudança, diga em poucas palavras o que vai mudar; a pessoa aprova cada uma.")
         }
     }

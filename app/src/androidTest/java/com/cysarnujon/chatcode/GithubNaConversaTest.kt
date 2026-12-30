@@ -222,5 +222,24 @@ class GithubNaConversaTest {
         assertTool("ferramenta:github_rodar_codigo:ok", sent)
         assertTrue("faltou a saída: ${sent.takeLast(1500)}", sent.contains("\"saida\":\"42\""))
     }
+
+    @Test fun agenteVeReleasesEPedeOSimParaComentar() {
+        server.enqueue(sse(toolCall(0, "c1", "github_listar_releases", JSONObject())))
+        server.enqueue(sse(toolCall(0, "c2", "github_comentar", JSONObject().put("numero", 1).put("texto", "Comentário de teste que será recusado"))))
+        server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Certo, não comentei."))))))
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Veja as versões e comente na issue 1")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Comentário de teste que será recusado", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        rule.onNode(androidx.compose.ui.test.hasText("Recusar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
+        rule.onNodeWithTag("ferramenta:github_comentar:recusada", useUnmergedTree = true).assertExists()
+
+        val sent = sentToModel()
+        assertTool("ferramenta:github_listar_releases:ok", sent)
+        assertTrue("faltou a lista de Releases: ${sent.takeLast(1500)}", sent.contains("chatcode-v1.0."))
+    }
 }
 

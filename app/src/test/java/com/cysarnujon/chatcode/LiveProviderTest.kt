@@ -179,3 +179,13 @@ class LiveGithubRodarTest {
         assertTrue(out.toString(), out.optString("saida") == "55")
     }
 }
+
+class LiveGithubReleasesTest {
+    @org.junit.Test fun listaReleasesDeVerdade() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val out = JSONObject(com.cysarnujon.chatcode.core.GithubClient({ token }).listReleases(JSONObject().put("repositorio", "Cysarnujon/chatcode")))
+        println("GitHub releases: ${out.toString().take(300)}")
+        assertTrue(out.toString(), out.optJSONArray("releases")?.toString()?.contains("chatcode-v1.0.") == true)
+    }
+}

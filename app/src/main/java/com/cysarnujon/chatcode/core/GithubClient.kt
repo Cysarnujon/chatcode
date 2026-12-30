@@ -649,6 +649,126 @@ class GithubClient(
             .put("codigo_de_saida", exit ?: JSONObject.NULL).put("saida", parsed.text.ifBlank { "(sem saída)" }).toString()
     }
 
+    // ---------- Issues, PRs, Releases e ramos (1.0.9) ----------
+
+    private fun number(args: JSONObject): Int? =
+        args.optInt("numero", 0).takeIf { it > 0 } ?: args.optString("numero").filter { it.isDigit() }.toIntOrNull()
+
+    /** Uma issue ou pull request com os últimos comentários. */
+    fun viewIssue(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val n = number(args) ?: return err("Diga o número da issue ou do pull request em 'numero'.")
+        val (c, b) = request("/repos/$repo/issues/$n")
+        if (c != 200) return failure(c, b)
+        val o = JSONObject(b)
+        val (cc, bc) = request("/repos/$repo/issues/$n/comments?per_page=100")
+        val comments = if (cc == 200) JSONArray(bc) else JSONArray()
+        val last = JSONArray()
+        for (i in maxOf(0, comments.length() - 20) until comments.length()) {
+            val k = comments.getJSONObject(i)
+            last.put(JSONObject().put("autor", k.optJSONObject("user")?.optString("login").orEmpty())
+                .put("quando", k.optString("created_at")).put("texto", k.optString("body").take(1500)))
+        }
+        return JSONObject().put("repositorio", repo).put("numero", n)
+            .put("tipo", if (o.has("pull_request")) "pull request" else "issue")
+            .put("titulo", o.optString("title")).put("situacao", if (o.optString("state") == "open") "aberta" else "fechada")
+            .put("autor", o.optJSONObject("user")?.optString("login").orEmpty()).put("texto", o.optString("body").take(4000))
+            .put("total_comentarios", comments.length()).put("comentarios", last).put("link", o.optString("html_url")).toString()
+    }
+
+    fun comment(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val n = number(args) ?: return err("Diga o número da issue ou do pull request em 'numero'.")
+        val text = args.optString("texto")
+        if (text.isBlank()) return err("Escreva o comentário em 'texto'.")
+        val (c, b) = request("/repos/$repo/issues/$n/comments", "POST", JSONObject().put("body", text))
+        if (c != 201) return failure(c, b)
+        return JSONObject().put("ok", true).put("numero", n).put("link", JSONObject(b).optString("html_url")).toString()
+    }
+
+    fun setState(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val n = number(args) ?: return err("Diga o número da issue ou do pull request em 'numero'.")
+        val reopen = args.optBoolean("reabrir")
+        val body = JSONObject().put("state", if (reopen) "open" else "closed")
+        if (!reopen && args.optString("motivo") == "nao_planejado") body.put("state_reason", "not_planned")
+        val (c, b) = request("/repos/$repo/issues/$n", "PATCH", body)
+        if (c == 422 && reopen) return err("O GitHub não deixou reabrir o #$n. Um pull request já juntado não pode ser reaberto.")
+        if (c != 200) return failure(c, b)
+        val o = JSONObject(b)
+        return JSONObject().put("ok", true).put("numero", n).put("tipo", if (o.has("pull_request")) "pull request" else "issue")
+            .put("situacao", if (o.optString("state") == "open") "aberta" else "fechada").put("link", o.optString("html_url")).toString()
+    }
+
+    fun reviewPull(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val n = number(args) ?: return err("Diga o número do pull request em 'numero'.")
+        val event = when (args.optString("decisao").lowercase()) {
+            "aprovar", "approve", "aprovado" -> "APPROVE"
+            "pedir_mudancas", "pedir mudanças", "request_changes", "mudancas" -> "REQUEST_CHANGES"
+            else -> "COMMENT"
+        }
+        val text = args.optString("texto")
+        if (event != "APPROVE" && text.isBlank()) return err("Escreva a revisão em 'texto'.")
+        val (c, b) = request("/repos/$repo/pulls/$n/reviews", "POST", JSONObject().put("event", event).put("body", text))
+        if (c == 422 && b.contains("own pull request", ignoreCase = true))
+            return err("O GitHub não deixa aprovar ou pedir mudanças no seu próprio pull request. Mande a revisão como comentário (decisao: comentar).")
+        if (c != 200) return failure(c, b)
+        return JSONObject().put("ok", true).put("numero", n)
+            .put("decisao", when (event) { "APPROVE" -> "aprovado"; "REQUEST_CHANGES" -> "pediu mudanças"; else -> "comentou" })
+            .put("link", JSONObject(b).optString("html_url")).toString()
+    }
+
+    fun listReleases(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val (c, b) = request("/repos/$repo/releases?per_page=10")
+        if (c != 200) return failure(c, b)
+        val arr = JSONArray(b)
+        return JSONObject().put("repositorio", repo).put("releases", JSONArray().apply {
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                val assets = r.optJSONArray("assets") ?: JSONArray()
+                put(JSONObject().put("tag", r.optString("tag_name")).put("titulo", r.optString("name"))
+                    .put("rascunho", r.optBoolean("draft")).put("quando", r.optString("published_at"))
+                    .put("arquivos", JSONArray((0 until assets.length()).map { assets.getJSONObject(it).optString("name") }))
+                    .put("link", r.optString("html_url")))
+            }
+        }).toString()
+    }
+
+    fun createRelease(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val tag = args.optString("tag").trim()
+        if (tag.isBlank() || tag.contains(' ')) return err("Diga a tag da versão em 'tag', sem espaços, por exemplo v1.2.0.")
+        val body = JSONObject().put("tag_name", tag).put("name", args.optString("titulo").ifBlank { tag })
+            .put("body", args.optString("texto")).put("draft", args.optBoolean("rascunho")).put("prerelease", args.optBoolean("previa"))
+        ref(args, "ramo", "branch").takeIf { it.isNotBlank() }?.let { body.put("target_commitish", it) }
+        val (c, b) = request("/repos/$repo/releases", "POST", body)
+        if (c == 422 && b.contains("already_exists", ignoreCase = true)) return err("Já existe uma Release com a tag $tag em $repo. Use outra tag.")
+        if (c != 201) return failure(c, b)
+        val o = JSONObject(b)
+        return JSONObject().put("ok", true).put("tag", tag).put("link", o.optString("html_url"))
+            .put("dica", "A Release foi criada sem arquivos. Se o repositório tem um workflow que publica o APK, ele anexa sozinho.").toString()
+    }
+
+    fun deleteBranch(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val name = ref(args, "nome", "ramo", "branch").removePrefix("refs/heads/")
+        if (name.isBlank()) return err("Diga o nome do ramo em 'nome'.")
+        val (cr, br) = request("/repos/$repo")
+        if (cr != 200) return failure(cr, br)
+        if (JSONObject(br).optString("default_branch") == name) return err("\"$name\" é o ramo principal de $repo e não pode ser apagado.")
+        val owner = repo.substringBefore('/')
+        val (cp, bp) = request("/repos/$repo/pulls?state=open&head=${q("$owner:$name")}")
+        if (cp == 200) JSONArray(bp).optJSONObject(0)?.let { pr ->
+            return err("O ramo \"$name\" tem o pull request #${pr.optInt("number")} aberto. Junte ou feche o pull request antes de apagar o ramo.")
+        }
+        val (c, b) = request("/repos/$repo/git/refs/heads/${encPath(name)}", "DELETE")
+        if (c == 422 || c == 404) return err("O ramo \"$name\" não existe em $repo.")
+        if (c != 204) return failure(c, b)
+        return JSONObject().put("ok", true).put("repositorio", repo).put("ramo_apagado", name).toString()
+    }
+
     private fun parseFiles(args: JSONObject): JSONArray? =
         args.optJSONArray("arquivos") ?: args.optString("arquivos").takeIf { it.isNotBlank() }?.let { runCatching { JSONArray(it) }.getOrNull() }
 
