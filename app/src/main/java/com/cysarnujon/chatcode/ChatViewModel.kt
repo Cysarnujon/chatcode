@@ -277,18 +277,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ) + githubNote(specs.map { it.name }.toSet())
             var finalText = ""
             try {
-                val result = runner.run(
-                    endpoint, model, system, history, specs, agent.temperature,
+                val (used, result) = runner.runWithFallback(
+                    fallbackCandidates(provider, model), system, history, specs, agent.temperature,
                     needsPermission = { ToolNames.effectivePolicy(it, policies) == ToolPolicy.PERGUNTAR },
                     askPermission = { rec -> askUser(rec, agent.name) },
-                    onUpdate = { live = it }
+                    onUpdate = { live = it },
+                    onSwitch = { from, to, err ->
+                        notice = "${from.model} falhou (${LlmClient.friendlyError(err)}). Tentando ${to.model}."
+                        live = AgentProgress()
+                    },
+                    isChange = { ToolNames.groupOf(it) == ToolNames.GITHUB_MUDAR }
                 )
                 finalText = result.text
                 appendAssistant(
                     convId, ChatMessage(
                         role = "assistant", text = result.text.ifBlank { "(O modelo não mandou texto.)" },
-                        reasoning = result.reasoning, tools = result.tools, model = model,
-                        providerName = provider.name, agentId = agent.id
+                        reasoning = result.reasoning, tools = result.tools, model = used.model,
+                        providerName = used.label, agentId = agent.id
                     )
                 )
             } catch (e: CancellationException) {
@@ -319,6 +324,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (finalText.isNotBlank()) onReplyFinished?.invoke(finalText)
         }
+    }
+
+    /** Modelo escolhido primeiro; se ele falhar, outros modelos do mesmo provedor e dos provedores prontos. */
+    private fun fallbackCandidates(provider: Provider, model: String): List<AgentRunner.Candidate> {
+        fun cand(p: Provider, m: String) = AgentRunner.Candidate(Endpoint(p.baseUrl, store.getKey(p.id)), m, p.name)
+        val list = mutableListOf(cand(provider, model))
+        provider.models.filter { it != model }.take(2).forEach { list += cand(provider, it) }
+        providers.filter { it.id != provider.id && (it.builtIn || !store.getKey(it.id).isNullOrBlank()) }
+            .forEach { p -> p.models.take(2).forEach { list += cand(p, it) } }
+        return list.distinctBy { it.endpoint.baseUrl + "|" + it.model }.take(7)
     }
 
     private suspend fun runHelper(helper: Agent, task: String, provider: Provider, model: String): String {

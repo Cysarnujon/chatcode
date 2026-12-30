@@ -37,6 +37,9 @@ class Toolkit(
             }
             if (toolNames.isNotEmpty()) {
                 append("\n\nVocê pode usar ferramentas. Use quando ajudarem de verdade e não invente resultados.")
+                append(" Quando uma ferramenta der erro, leia a mensagem, descubra a causa e tente resolver de outro jeito " +
+                    "(corrigir os parâmetros, usar outra ferramenta ou outro caminho) antes de desistir. Nunca repita a mesma chamada igual. " +
+                    "Se mesmo assim não der, diga à pessoa a mensagem de erro exata e o passo que ela precisa fazer.")
                 if (AgentRunner.PLAN_TOOL in toolNames) {
                     append(" Em tarefas com várias etapas, use a ferramenta plano para mostrar os passos e marque cada um como feito ao terminar.")
                 }

@@ -52,6 +52,28 @@ class AgentRunner(private val client: LlmClient) {
             return arr
         }
 
+        /** Argumentos em ordem fixa, para comparar chamadas iguais. */
+        fun canonical(o: JSONObject): String =
+            o.keys().asSequence().sorted().joinToString(",") { k -> "$k=${o.opt(k)}" }
+
+        /** Junta ao erro uma orientação para o modelo tentar resolver. */
+        fun withHint(errorJson: String): String = runCatching {
+            JSONObject(errorJson).put(
+                "dica",
+                "Leia o erro e descubra a causa. Tente resolver de outro jeito (corrija os parâmetros ou use outra ferramenta) " +
+                    "antes de desistir. Se não der, diga à pessoa a mensagem de erro e o passo exato que falta."
+            ).toString()
+        }.getOrDefault(errorJson)
+
+        /** Erros do provedor que outro modelo pode resolver. */
+        fun isRetryable(e: Throwable): Boolean = when (e) {
+            is ApiException -> e.code in setOf(404, 408, 409, 425, 429) || e.code >= 500 ||
+                (e.code == 400 && e.body.contains("model", ignoreCase = true))
+            is java.net.SocketTimeoutException -> true
+            is java.io.IOException -> e !is java.net.UnknownHostException
+            else -> false
+        }
+
         /** Texto do erro, mesmo quando a exceção não tem mensagem. */
         fun describeError(e: Throwable): String {
             val msg = e.message?.takeIf { it.isNotBlank() }
@@ -94,6 +116,9 @@ class AgentRunner(private val client: LlmClient) {
         val records = mutableListOf<ToolRecord>()
 
         fun publish() = onUpdate(AgentProgress(text.toString(), reasoning.toString(), records.toList()))
+
+        // Chamadas que já falharam (nome + argumentos) e o erro de cada uma.
+        val failed = mutableMapOf<String, String>()
 
         var round = 0
         while (true) {
@@ -147,8 +172,17 @@ class AgentRunner(private val client: LlmClient) {
                 val prettyArgs = args.toString()
                 val index = records.size
                 val output: String
+                val callKey = call.name + "|" + canonical(args)
+                val previousError = failed[callKey]
                 if (spec == null) {
-                    output = JSONObject().put("erro", "Ferramenta \"${call.name}\" não existe").toString()
+                    output = withHint(JSONObject().put("erro", "Ferramenta \"${call.name}\" não existe. Ferramentas disponíveis: ${tools.joinToString { it.name }}").toString())
+                    records += ToolRecord(call.name, prettyArgs, output, "erro")
+                } else if (previousError != null) {
+                    // Repetir igual não resolve: devolve o erro de antes e pede outro caminho.
+                    output = JSONObject()
+                        .put("erro", "Você já tentou exatamente esta chamada e ela falhou: $previousError")
+                        .put("dica", "Não repita igual. Mude os parâmetros, use outra ferramenta ou explique à pessoa o passo exato que falta.")
+                        .toString()
                     records += ToolRecord(call.name, prettyArgs, output, "erro")
                 } else {
                     var allowed = true
@@ -172,9 +206,10 @@ class AgentRunner(private val client: LlmClient) {
                         } catch (e: Exception) {
                             JSONObject().put("erro", describeError(e)).toString()
                         }
-                        output = out
-                        val failed = runCatching { JSONObject(out).has("erro") }.getOrDefault(false)
-                        records[index] = ToolRecord(call.name, prettyArgs, out, if (failed) "erro" else "ok")
+                        val isError = runCatching { JSONObject(out).has("erro") }.getOrDefault(false)
+                        output = if (isError) withHint(out) else out
+                        if (isError) failed[callKey] = runCatching { JSONObject(out).optString("erro") }.getOrDefault(out)
+                        records[index] = ToolRecord(call.name, prettyArgs, out, if (isError) "erro" else "ok")
                     }
                 }
                 publish()
@@ -185,6 +220,50 @@ class AgentRunner(private val client: LlmClient) {
             }
             round++
         }
+    }
+
+    /** Um modelo para tentar: endereço do provedor, modelo e nome para mostrar. */
+    data class Candidate(val endpoint: Endpoint, val model: String, val label: String)
+
+    /**
+     * Roda o agente e, se o provedor falhar com um erro que outro modelo resolve,
+     * tenta o próximo da lista. Não troca depois de uma mudança aprovada pela pessoa,
+     * para nunca repetir uma mudança.
+     */
+    suspend fun runWithFallback(
+        candidates: List<Candidate>,
+        systemPrompt: String,
+        history: List<HistoryItem>,
+        tools: List<ToolSpec>,
+        temperature: Double?,
+        needsPermission: (String) -> Boolean,
+        askPermission: suspend (ToolRecord) -> Boolean,
+        onUpdate: (AgentProgress) -> Unit,
+        onSwitch: (from: Candidate, to: Candidate, error: Throwable) -> Unit,
+        isChange: (String) -> Boolean = { false },
+        maxRounds: Int = 8
+    ): Pair<Candidate, AgentProgress> {
+        var lastError: Throwable? = null
+        var last: AgentProgress? = null
+        for ((i, c) in candidates.withIndex()) {
+            try {
+                val r = run(
+                    c.endpoint, c.model, systemPrompt, history, tools, temperature,
+                    needsPermission, askPermission, onUpdate = { last = it; onUpdate(it) }, maxRounds = maxRounds
+                )
+                return c to r
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                val madeChange = last?.tools?.any { isChange(it.name) && it.status == "ok" } == true
+                val next = candidates.getOrNull(i + 1)
+                if (!isRetryable(e) || madeChange || next == null) throw e
+                onSwitch(c, next, e)
+                last = null
+            }
+        }
+        throw lastError ?: IllegalStateException("Nenhum modelo disponível")
     }
 
     private suspend fun completeCancellable(
