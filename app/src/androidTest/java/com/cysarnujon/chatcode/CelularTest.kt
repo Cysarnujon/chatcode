@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -116,7 +117,9 @@ class CelularTest {
         rule.onNodeWithTag("menu_celular").performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("lembrete:Ligar para o banco"), 10_000)
         rule.onNodeWithTag("estado_agenda").assertExists()
-        rule.onNode(hasContentDescription("Apagar o lembrete Ligar para o banco")).performClick()
+        // A aba tem mais seções agora (Contatos): rola até o lembrete antes de tocar em apagar.
+        rule.onNodeWithTag("lembrete:Ligar para o banco").performScrollTo()
+        rule.onNode(hasContentDescription("Apagar o lembrete Ligar para o banco")).performScrollTo().performClick()
         rule.waitUntil(10_000) { AndroidPhone(ctx).reminders().isEmpty() }
     }
 }
