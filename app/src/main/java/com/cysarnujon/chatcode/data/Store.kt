@@ -114,6 +114,11 @@ class Store(context: Context) {
             list = list.map { a -> if (a.builtIn && a.id == "principal") a.copy(tools = a.tools + setOf(ToolNames.CELULAR_LER, ToolNames.CELULAR_MUDAR)) else a }
             prefs.edit().putInt("versao_ferramentas", 6).putString("agentes", Codec.encodeAgents(list)).apply()
         }
+        // Versão 7 (1.0.15): as tarefas do Assessor chegam ao Principal.
+        if (prefs.getInt("versao_ferramentas", 1) < 7) {
+            list = list.map { a -> if (a.builtIn && a.id == "principal") a.copy(tools = a.tools + setOf(ToolNames.ASSESSOR_LER, ToolNames.ASSESSOR_MUDAR)) else a }
+            prefs.edit().putInt("versao_ferramentas", 7).putString("agentes", Codec.encodeAgents(list)).apply()
+        }
         return list
     }
 

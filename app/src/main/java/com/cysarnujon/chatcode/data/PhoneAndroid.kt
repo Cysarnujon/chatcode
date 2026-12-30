@@ -205,3 +205,12 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.MY_PACKAGE_REPLACED") AndroidPhone(context).rescheduleAll()
     }
 }
+
+/** Os dados do Assessor num arquivo do app (só neste celular). */
+class FileAdvisorStore(private val file: java.io.File) : com.cysarnujon.chatcode.core.AdvisorStore {
+    @Synchronized override fun load(): JSONObject = runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+    @Synchronized override fun save(data: JSONObject) {
+        val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(data.toString()); if (!tmp.renameTo(file)) { file.writeText(data.toString()); tmp.delete() }
+    }
+}

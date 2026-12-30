@@ -74,10 +74,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val notes = com.cysarnujon.chatcode.core.NotesTools({ currentNoteStore() })
+    /** Tarefas do Assessor: ficam só neste celular, num arquivo do app. */
+    val advisor = com.cysarnujon.chatcode.core.AdvisorTools(
+        com.cysarnujon.chatcode.data.FileAdvisorStore(java.io.File(app.filesDir, "assessor.json")), { phone })
     private val toolkit = Toolkit(
         builtin, github, notes, com.cysarnujon.chatcode.core.Quotes(),
         com.cysarnujon.chatcode.core.Weather(), com.cysarnujon.chatcode.core.YoutubeTranscript(),
         com.cysarnujon.chatcode.core.PhoneTools({ phone }),
+        advisor,
         attachments = {
             currentConversation()?.messages.orEmpty().mapNotNull { m -> m.fileName?.let { n -> m.fileText?.let { n to it } } }
         }
@@ -608,7 +612,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Orientações extras do sistema, conforme as ferramentas que o agente tem. */
     private fun guides(names: Set<String>): String = githubNote(names) + com.cysarnujon.chatcode.core.githubWorkflow(names) +
         com.cysarnujon.chatcode.core.notesWorkflow(names) +
-        com.cysarnujon.chatcode.core.phoneWorkflow(names, java.time.LocalDateTime.now().withSecond(0).withNano(0).toString())
+        com.cysarnujon.chatcode.core.phoneWorkflow(names, java.time.LocalDateTime.now().withSecond(0).withNano(0).toString()) +
+        com.cysarnujon.chatcode.core.advisorWorkflow(names, java.time.LocalDateTime.now().withSecond(0).withNano(0).toString())
 
     private fun githubNote(toolNames: Set<String>): String {
         if (toolNames.none { it.startsWith("github_") }) return ""

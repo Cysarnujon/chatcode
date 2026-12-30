@@ -12,6 +12,7 @@ class Toolkit(
     private val weather: Weather? = null,
     private val youtube: YoutubeTranscript? = null,
     private val phone: PhoneTools? = null,
+    private val advisor: AdvisorTools? = null,
     /** Arquivos anexados na conversa atual: nome e texto. */
     private val attachments: () -> List<Pair<String, String>> = { emptyList() },
     private val saveMemory: (String) -> String
@@ -318,6 +319,33 @@ class Toolkit(
             "transcricao_youtube", "Lê a transcrição (legendas) de um vídeo do YouTube pelo link, com o tempo de cada trecho. Use para resumir ou responder sobre o vídeo.",
             schema(Triple("video", "string", "Link do vídeo ou o código dele"), Triple("idioma", "string", "Idioma preferido (padrão pt)"), required = listOf("video"))
         ) { args -> youtube.transcript(args) }
+        if (advisor != null && on(ToolNames.ASSESSOR_LER)) {
+            out += ToolSpec(
+                "tarefas_listar", "Lista as tarefas na ordem do que fazer primeiro (atrasadas, prioridade, prazo).",
+                schema(Triple("filtro", "string", "abertas (padrão), feitas ou todas"), Triple("projeto", "string", "Só deste projeto (opcional)"), required = listOf())
+            ) { args -> advisor.list(args) }
+            out += ToolSpec(
+                "planejar", "Junta o que precisa para planejar o dia ou a semana: compromissos da agenda, horários livres, tarefas na ordem e prazos.",
+                schema(Triple("periodo", "string", "dia (padrão) ou semana"), Triple("data", "string", "Data de início, por exemplo 2026-12-31 ou amanhã (padrão hoje)"), required = listOf())
+            ) { args -> advisor.plan(args) }
+            out += ToolSpec(
+                "revisao_semana", "Junta os dados da revisão dos últimos 7 dias: tarefas feitas, atrasadas, próximos prazos e compromissos.", schema()
+            ) { args -> advisor.review(args) }
+        }
+        if (advisor != null && on(ToolNames.ASSESSOR_MUDAR)) {
+            out += ToolSpec(
+                "tarefa_criar", "Cria uma tarefa com prioridade e prazo. A pessoa precisa aprovar.",
+                schema(Triple("titulo", "string", "O que fazer"), Triple("prioridade", "string", "alta, media (padrão) ou baixa"),
+                    Triple("prazo", "string", "Prazo, por exemplo 2026-12-31, hoje ou amanhã (opcional)"), Triple("projeto", "string", "Projeto (opcional)"),
+                    Triple("notas", "string", "Notas (opcional)"), required = listOf("titulo"))
+            ) { args -> advisor.create(args) }
+            out += ToolSpec(
+                "tarefa_atualizar", "Muda uma tarefa: título, prioridade, prazo, projeto, notas, ou marca como feita ou aberta. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "O id da tarefa"), Triple("situacao", "string", "feita ou aberta (opcional)"), Triple("prioridade", "string", "Nova prioridade (opcional)"),
+                    Triple("prazo", "string", "Novo prazo (opcional)"), Triple("titulo", "string", "Novo título (opcional)"), Triple("notas", "string", "Notas (opcional)"), required = listOf("id"))
+            ) { args -> advisor.update(args) }
+            out += ToolSpec("tarefa_apagar", "Apaga uma tarefa. A pessoa precisa aprovar.", schema(Triple("id", "string", "O id da tarefa"))) { args -> advisor.delete(args) }
+        }
         if (phone != null && on(ToolNames.CELULAR_LER)) {
             out += ToolSpec(
                 "agenda_ver", "Mostra os compromissos da agenda do celular num período (padrão: os próximos 7 dias).",
@@ -466,11 +494,17 @@ internal fun editManySchema(): JSONObject {
 }
 
 /** Texto que o cartão de permissão mostra para a pessoa conferir antes de aprovar. */
-fun permissionPreview(name: String, argsJson: String): String = runCatching {
+fun permissionPreview(name: String, argsJson: String, taskTitle: (String) -> String? = { null }): String = runCatching {
     val o = JSONObject(argsJson)
     if (name == "github_rodar_codigo") return@runCatching "Linguagem: " + o.optString("linguagem").ifBlank { "python" } + "\n\n" +
         o.optString("codigo") + "\n\nRoda no GitHub Actions de " + o.optString("repositorio").ifBlank { "repositório padrão" } +
         ". Se ainda não existir, adiciona o arquivo " + CodeRunner.WORKFLOW_PATH + "."
+    if (name == "tarefa_criar") return@runCatching "Tarefa: " + o.optString("titulo") + "\nPrioridade: " + o.optString("prioridade").ifBlank { "media" } +
+        o.optString("prazo").takeIf { it.isNotBlank() }?.let { "\nPrazo: $it" }.orEmpty() + o.optString("projeto").takeIf { it.isNotBlank() }?.let { "\nProjeto: $it" }.orEmpty()
+    if (name == "tarefa_atualizar") return@runCatching "Tarefa: " + (taskTitle(o.optString("id")) ?: o.optString("id")) + "\n" +
+        listOf("situacao" to "Situação", "titulo" to "Novo título", "prioridade" to "Prioridade", "prazo" to "Prazo", "projeto" to "Projeto", "notas" to "Notas")
+            .filter { o.has(it.first) }.joinToString("\n") { it.second + ": " + o.optString(it.first) }
+    if (name == "tarefa_apagar") return@runCatching "Apagar a tarefa: " + (taskTitle(o.optString("id")) ?: o.optString("id"))
     if (name == "lembrete_criar") return@runCatching "Lembrete: " + o.optString("texto") + "\nQuando: " + o.optString("quando").replace('T', ' ') +
         o.optString("repetir").takeIf { it.isNotBlank() && it != "nenhum" }?.let { "\nRepete: $it" }.orEmpty()
     if (name == "agenda_criar") return@runCatching "Compromisso: " + o.optString("titulo") + "\nInício: " + o.optString("inicio").replace('T', ' ') +
@@ -570,6 +604,13 @@ fun readAttachment(files: List<Pair<String, String>>, args: JSONObject): String 
 }
 
 /** Como usar o celular (agenda, lembretes e alarmes), conforme as ferramentas que o agente tem. */
+fun advisorWorkflow(toolNames: Set<String>, nowIso: String): String {
+    if (toolNames.none { it in ToolNames.ADVISOR_READ_FUNCS || it in ToolNames.ADVISOR_WRITE_FUNCS }) return ""
+    return "\n\nTarefas do Assessor: agora é $nowIso. Para montar o plano do dia ou da semana, chame planejar antes e use só os compromissos e horários livres que ele devolver. " +
+        "Para mudar, concluir ou apagar uma tarefa, pegue o id com tarefas_listar. Para a revisão da semana, chame revisao_semana. " +
+        "Os dados das tarefas ficam só no celular. Cada criação, mudança ou exclusão espera o Permitir da pessoa."
+}
+
 fun phoneWorkflow(toolNames: Set<String>, nowIso: String): String {
     if (toolNames.none { it in ToolNames.PHONE_READ_FUNCS || it in ToolNames.PHONE_WRITE_FUNCS }) return ""
     return "\n\nCelular: agora é $nowIso no fuso do aparelho; escreva datas como 2026-12-31T09:00. Antes de marcar, veja a agenda para não chocar horários. " +

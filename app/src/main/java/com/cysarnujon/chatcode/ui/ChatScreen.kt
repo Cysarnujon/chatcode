@@ -280,7 +280,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
                 }
                 vm.pendingPermission?.let { req ->
                     PermissionCard(
-                        agentName = req.agentName, record = req.record,
+                        agentName = req.agentName, record = req.record, taskTitle = { vm.advisor.titleOf(it) },
                         onAllow = { vm.answerPermission(true) },
                         onAlways = { vm.answerPermission(true, always = true) },
                         onDeny = { vm.answerPermission(false) }
@@ -684,6 +684,7 @@ private fun toolSummary(r: ToolRecord): String = runCatching {
 private fun PermissionCard(
     agentName: String,
     record: ToolRecord,
+    taskTitle: (String) -> String? = { null },
     onAllow: () -> Unit,
     onAlways: () -> Unit,
     onDeny: () -> Unit
@@ -699,7 +700,7 @@ private fun PermissionCard(
             Spacer(Modifier.height(4.dp))
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
         }
-        val preview = com.cysarnujon.chatcode.core.permissionPreview(record.name, record.arguments)
+        val preview = com.cysarnujon.chatcode.core.permissionPreview(record.name, record.arguments, taskTitle)
         if (preview.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(

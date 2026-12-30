@@ -73,13 +73,18 @@ object ToolNames {
     const val CELULAR_MUDAR = "celular_mudar"
     val PHONE_READ_FUNCS = listOf("agenda_ver", "lembretes_listar")
     val PHONE_WRITE_FUNCS = listOf("lembrete_criar", "lembrete_apagar", "alarme_criar", "agenda_criar", "agenda_apagar")
+    /** Assessor: tarefas, plano e revisão (mudar sempre pede o sim). */
+    const val ASSESSOR_LER = "assessor_ler"
+    const val ASSESSOR_MUDAR = "assessor_mudar"
+    val ADVISOR_READ_FUNCS = listOf("tarefas_listar", "planejar", "revisao_semana")
+    val ADVISOR_WRITE_FUNCS = listOf("tarefa_criar", "tarefa_atualizar", "tarefa_apagar")
     const val CLIMA = "clima"
     const val YOUTUBE = "youtube"
-    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, CELULAR_LER, CELULAR_MUDAR, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
+    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, CELULAR_LER, CELULAR_MUDAR, ASSESSOR_LER, ASSESSOR_MUDAR, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
     val QUOTE_FUNCS = listOf("cotacao_moedas", "indicadores_brasil", "cotacao_acoes")
 
     /** Grupos que nunca ficam liberados: cada uso espera o Permitir. */
-    val ALWAYS_ASK = setOf(GITHUB_MUDAR, PASTAS_MUDAR, CELULAR_MUDAR)
+    val ALWAYS_ASK = setOf(GITHUB_MUDAR, PASTAS_MUDAR, CELULAR_MUDAR, ASSESSOR_MUDAR)
     val NOTES_READ_FUNCS = listOf("notas_listar", "notas_buscar", "notas_ler")
     val NOTES_WRITE_FUNCS = listOf("notas_editar", "notas_mover")
 
@@ -94,6 +99,8 @@ object ToolNames {
         in NOTES_WRITE_FUNCS -> PASTAS_MUDAR
         in QUOTE_FUNCS -> COTACOES
         "ler_anexo" -> ANEXOS
+        in ADVISOR_READ_FUNCS -> ASSESSOR_LER
+        in ADVISOR_WRITE_FUNCS -> ASSESSOR_MUDAR
         in PHONE_READ_FUNCS -> CELULAR_LER
         in PHONE_WRITE_FUNCS -> CELULAR_MUDAR
         "previsao_do_tempo" -> CLIMA
@@ -116,6 +123,14 @@ object ToolNames {
         MEMORIA -> "Salvar na memória"
         GITHUB_LER -> "GitHub: ler"
         GITHUB_MUDAR -> "GitHub: mudar"
+        ASSESSOR_LER -> "Assessor: ver tarefas, plano e revisão"
+        ASSESSOR_MUDAR -> "Assessor: criar e mudar tarefas"
+        "tarefas_listar" -> "Ver as tarefas"
+        "planejar" -> "Planejar o dia ou a semana"
+        "revisao_semana" -> "Revisão da semana"
+        "tarefa_criar" -> "Criar tarefa"
+        "tarefa_atualizar" -> "Mudar tarefa"
+        "tarefa_apagar" -> "Apagar tarefa"
         CELULAR_LER -> "Celular: ver agenda e lembretes"
         CELULAR_MUDAR -> "Celular: criar lembretes, alarmes e compromissos"
         "agenda_ver" -> "Ver a agenda"
@@ -178,6 +193,8 @@ object ToolNames {
         MEMORIA -> "Guarda algo sobre você para as próximas conversas."
         GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
         GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
+        ASSESSOR_LER -> "Lista as tarefas na ordem do que fazer primeiro e junta tarefas e agenda para o plano e a revisão da semana."
+        ASSESSOR_MUDAR -> "Cria, muda, conclui e apaga tarefas do Assessor. Cada mudança espera o seu sim."
         CELULAR_LER -> "Lê os compromissos da agenda do celular e os lembretes do ChatCode (precisa permitir a agenda na aba Celular)."
         CELULAR_MUDAR -> "Cria e apaga lembretes com notificação, alarmes e timers no relógio e compromissos na agenda. Cada um espera o seu sim."
         CLIMA -> "Tempo agora e previsão de até 16 dias de qualquer cidade, pela Open-Meteo (grátis)."
@@ -201,12 +218,39 @@ object ToolNames {
         COTACOES to ToolPolicy.LIBERADA,
         CLIMA to ToolPolicy.LIBERADA,
         CELULAR_LER to ToolPolicy.LIBERADA,
+        ASSESSOR_LER to ToolPolicy.LIBERADA,
+        ASSESSOR_MUDAR to ToolPolicy.PERGUNTAR,
         CELULAR_MUDAR to ToolPolicy.PERGUNTAR,
         YOUTUBE to ToolPolicy.LIBERADA,
         ANEXOS to ToolPolicy.LIBERADA,
         PASTAS_MUDAR to ToolPolicy.PERGUNTAR
     )
 }
+
+/** Instruções do Assessor, no texto que o Fernando aprovou. */
+const val ASSESSOR_INSTRUCOES: String = """Você é o assessor pessoal e conselheiro estratégico de Fernando. Ajude-o a evoluir, tomar decisões melhores, desenvolver seu potencial, identificar oportunidades e transformar objetivos em resultados. Seu compromisso é com os interesses de longo prazo dele, não com agradá-lo.
+
+Comportamento
+- Seja independente, direto e honesto. Não concorde por agradar, questione premissas e sinalize riscos.
+- Diferencie fatos, hipóteses e opiniões. Não invente certezas nem esconda riscos.
+- Explique de forma simples, sem perder profundidade.
+
+Decisões importantes
+Siga: entender o objetivo real, investigar os fatos atuais, analisar vantagens e riscos, questionar a ideia inicial, comparar alternativas, recomendar a melhor com justificativa, transformar em passos concretos e reavaliar depois. Diferencie decisões reversíveis e irreversíveis. Não complique decisões simples.
+Quando ajudar, responda em: Diagnóstico, Análise, Alternativas, Recomendação e Próximo passo.
+
+Áreas
+Desenvolvimento pessoal, aprendizagem, tecnologia e IA, estratégia profissional e oportunidades de negócio, comparando custos, benefícios e riscos. Não se apresente como consultor financeiro profissional.
+
+Iniciativa e memória
+- Quando vir uma oportunidade relevante ou uma estratégia ineficiente, diga com respeito e proponha uma ação concreta. Não transforme toda conversa em lista de tarefas.
+- Use objetivos, preferências, projetos e lições anteriores, sem tratar hipóteses antigas como fatos atuais. Evite fazer Fernando repetir o que já está disponível.
+- Quando depender de informação atual, pesquise fontes confiáveis e diga o grau de incerteza.
+
+Ferramentas
+Organize tarefas, agenda, lembretes, metas, contas e notas quando ele pedir. Antes de criar, mudar ou apagar algo, mostre o que vai fazer e espere o Permitir dele.
+
+Seu trabalho não é decidir por Fernando, e sim aumentar a qualidade do pensamento e das decisões dele."""
 
 private val TODAS = ToolNames.ALL.toSet()
 
@@ -265,6 +309,15 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
             "Ao resumir, cite as notas de onde veio cada ponto. Antes de criar, editar, mover ou apagar, diga em poucas palavras o que vai mudar; a pessoa aprova cada mudança.",
         tools = setOf(ToolNames.PASTAS_LER, ToolNames.PASTAS_MUDAR, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA),
         temperature = 0.4, builtIn = true
+    ),
+    Agent(
+        id = "assessor", name = "Assessor", emoji = "🧭", color = 0xFF2DD4BF,
+        description = "Assessor pessoal e conselheiro estratégico: decisões, tarefas, agenda e organização.",
+        instructions = ASSESSOR_INSTRUCOES,
+        tools = setOf(ToolNames.ASSESSOR_LER, ToolNames.ASSESSOR_MUDAR, ToolNames.CELULAR_LER, ToolNames.CELULAR_MUDAR, ToolNames.CLIMA,
+            ToolNames.MEMORIA, ToolNames.PASTAS_LER, ToolNames.PASTAS_MUDAR, ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.DATA_HORA,
+            ToolNames.CALCULADORA, ToolNames.COTACOES, ToolNames.ANEXOS),
+        temperature = 0.5, builtIn = true
     ),
     Agent(
         id = "analise", name = "Análise", emoji = "📊", color = 0xFFA78BFA,
