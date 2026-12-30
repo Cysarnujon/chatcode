@@ -127,6 +127,18 @@ class Toolkit(
                 )
             ) { args -> github.searchCode(args) }
             out += ToolSpec(
+                "github_listar_ramos", "Lista os ramos (branches) de um repositório e diz qual é o padrão.",
+                schema(Triple("repositorio", "string", "dono/nome"))
+            ) { args -> github.listBranches(args) }
+            out += ToolSpec(
+                "github_listar_prs", "Lista os pull requests abertos de um repositório.",
+                schema(Triple("repositorio", "string", "dono/nome"))
+            ) { args -> github.listPulls(args) }
+            out += ToolSpec(
+                "github_ver_pr", "Mostra um pull request: situação, se dá para juntar e o que mudou em cada arquivo.",
+                schema(Triple("repositorio", "string", "dono/nome"), Triple("numero", "integer", "Número do pull request"))
+            ) { args -> github.viewPull(args) }
+            out += ToolSpec(
                 "github_listar_issues", "Lista as issues abertas de um repositório.",
                 schema(Triple("repositorio", "string", "dono/nome"))
             ) { args -> github.listIssues(args) }
@@ -150,6 +162,35 @@ class Toolkit(
                     "Confere tudo antes; se um item falhar, nada é mudado. A pessoa precisa aprovar.",
                 editManySchema()
             ) { args -> github.editMany(args) }
+            out += ToolSpec(
+                "github_criar_ramo", "Cria um ramo (branch) novo a partir de outro, para mudar o código sem mexer no principal. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("nome", "string", "Nome do ramo novo, por exemplo melhora-busca"),
+                    Triple("a_partir_de", "string", "Ramo de origem (opcional; padrão do repositório)"),
+                    required = listOf("repositorio", "nome")
+                )
+            ) { args -> github.createBranch(args) }
+            out += ToolSpec(
+                "github_abrir_pr", "Abre um pull request do ramo com as mudanças para a base. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("titulo", "string", "Título, em português"),
+                    Triple("texto", "string", "Descrição: o que mudou e por quê"),
+                    Triple("ramo", "string", "Ramo com as mudanças"),
+                    Triple("base", "string", "Ramo que recebe as mudanças (opcional; padrão do repositório)"),
+                    required = listOf("repositorio", "titulo", "ramo")
+                )
+            ) { args -> github.openPull(args) }
+            out += ToolSpec(
+                "github_juntar_pr", "Junta (merge) um pull request na base. Só use quando a pessoa pedir. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("numero", "integer", "Número do pull request"),
+                    Triple("metodo", "string", "squash (padrão), merge ou rebase"),
+                    required = listOf("repositorio", "numero")
+                )
+            ) { args -> github.mergePull(args) }
             out += ToolSpec(
                 "github_abrir_issue", "Abre uma issue num repositório do GitHub. A pessoa precisa aprovar.",
                 schema(
@@ -275,3 +316,20 @@ fun permissionPreview(name: String, argsJson: String): String = runCatching {
         }
     }
 }.getOrDefault("")
+
+/** Como trabalhar num projeto do GitHub, conforme as ferramentas que o agente tem. */
+fun githubWorkflow(toolNames: Set<String>): String {
+    if (toolNames.none { it.startsWith("github_") }) return ""
+    val canChange = "github_editar_varios" in toolNames
+    return buildString {
+        append("\n\nComo trabalhar num projeto do GitHub: veja as pastas (github_arvore), procure no código (github_buscar_codigo) ")
+        append("e leia os arquivos antes de mudar. Nunca invente o conteúdo de um arquivo que você não leu.")
+        if (canChange) {
+            append(" Faça as mudanças num commit só com github_editar_varios, de preferência com trocas de trechos exatos copiados do arquivo.")
+            append(" Para mudanças maiores, crie um ramo (github_criar_ramo), faça os commits nele com o campo ramo preenchido e abra um pull request (github_abrir_pr).")
+            append(" Só junte um pull request (github_juntar_pr) quando a pessoa pedir.")
+            append(" Antes de qualquer mudança, diga em poucas palavras o que vai mudar; a pessoa aprova cada uma.")
+        }
+    }
+}
+

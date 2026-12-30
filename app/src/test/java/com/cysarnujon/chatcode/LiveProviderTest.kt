@@ -139,3 +139,16 @@ class LiveGithubCodigoTest {
         assertTrue(found.toString(), found.optJSONArray("resultados")?.toString()?.contains("GithubClient.kt") == true)
     }
 }
+
+class LiveGithubRamosTest {
+    @org.junit.Test fun listaRamosEPullRequestsDeVerdade() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val gh = com.cysarnujon.chatcode.core.GithubClient({ token })
+        val br = JSONObject(gh.listBranches(JSONObject().put("repositorio", "Cysarnujon/chatcode")))
+        println("GitHub ramos: ${br.toString().take(300)}")
+        assertTrue(br.toString(), br.optString("ramo_padrao") == "main")
+        val prs = JSONObject(gh.listPulls(JSONObject().put("repositorio", "Cysarnujon/chatcode")))
+        assertTrue(prs.toString(), prs.has("pull_requests"))
+    }
+}

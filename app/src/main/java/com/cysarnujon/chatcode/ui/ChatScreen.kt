@@ -654,7 +654,7 @@ private fun ToolRow(r: ToolRecord) {
 
 private fun toolSummary(r: ToolRecord): String = runCatching {
     val o = org.json.JSONObject(r.arguments)
-    listOf("consulta", "link", "expressao", "fato", "agente", "tarefa", "repositorio", "ramo", "caminho", "pasta", "busca", "filtro", "titulo", "mensagem").mapNotNull { k ->
+    listOf("consulta", "link", "expressao", "fato", "agente", "tarefa", "repositorio", "ramo", "nome", "a_partir_de", "base", "numero", "caminho", "pasta", "busca", "filtro", "titulo", "mensagem").mapNotNull { k ->
         o.optString(k).takeIf { it.isNotBlank() }
     }.joinToString(" — ")
 }.getOrDefault("")

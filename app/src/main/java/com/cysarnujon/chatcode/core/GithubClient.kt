@@ -352,6 +352,125 @@ class GithubClient(
             .put("commit", commit.optString("html_url")).put("arquivos", summary).toString()
     }
 
+    // ---------- Ramos e pull requests ----------
+
+    private fun ref(args: JSONObject, vararg keys: String) = keys.firstNotNullOfOrNull { k -> args.optString(k).takeIf { it.isNotBlank() } }.orEmpty().trim()
+
+    fun listBranches(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val (cr, br) = request("/repos/$repo")
+        if (cr != 200) return failure(cr, br)
+        val default = JSONObject(br).optString("default_branch")
+        val (c, b) = request("/repos/$repo/branches?per_page=100")
+        if (c != 200) return failure(c, b)
+        val arr = JSONArray(b)
+        return JSONObject().put("repositorio", repo).put("ramo_padrao", default)
+            .put("ramos", JSONArray((0 until arr.length()).map { arr.getJSONObject(it).optString("name") })).toString()
+    }
+
+    fun createBranch(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val name = ref(args, "nome", "ramo", "branch").removePrefix("refs/heads/")
+        if (name.isBlank()) return err("Diga o nome do ramo novo em 'nome'.")
+        if (name.contains(' ') || name.contains("..")) return err("Nome de ramo inválido: \"$name\". Use letras, números, - e /, sem espaços.")
+        val (from, e1) = branchOrDefault(repo, ref(args, "a_partir_de", "base"))
+        if (from == null) return e1!!
+        val (c0, b0) = request("/repos/$repo/git/ref/heads/${encPath(from)}")
+        if (c0 == 404) return err("O ramo de origem \"$from\" não existe em $repo.")
+        if (c0 != 200) return failure(c0, b0)
+        val sha = JSONObject(b0).optJSONObject("object")?.optString("sha").orEmpty()
+        val (c, b) = request("/repos/$repo/git/refs", "POST", JSONObject().put("ref", "refs/heads/$name").put("sha", sha))
+        if (c == 422 && b.contains("already exists", ignoreCase = true)) return err("O ramo \"$name\" já existe em $repo. Use esse ramo ou escolha outro nome.")
+        if (c != 201) return failure(c, b)
+        return JSONObject().put("ok", true).put("repositorio", repo).put("ramo", name).put("a_partir_de", from)
+            .put("link", "https://github.com/$repo/tree/$name").toString()
+    }
+
+    fun listPulls(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val (c, b) = request("/repos/$repo/pulls?state=open&per_page=30")
+        if (c != 200) return failure(c, b)
+        val arr = JSONArray(b)
+        return JSONObject().put("repositorio", repo).put("pull_requests", JSONArray().apply {
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i)
+                put(JSONObject().put("numero", p.optInt("number")).put("titulo", p.optString("title"))
+                    .put("ramo", p.optJSONObject("head")?.optString("ref").orEmpty())
+                    .put("base", p.optJSONObject("base")?.optString("ref").orEmpty())
+                    .put("rascunho", p.optBoolean("draft")).put("link", p.optString("html_url")))
+            }
+        }).toString()
+    }
+
+    fun viewPull(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val n = args.optInt("numero", 0).takeIf { it > 0 } ?: args.optString("numero").filter { it.isDigit() }.toIntOrNull()
+            ?: return err("Diga o número do pull request em 'numero'.")
+        val (c, b) = request("/repos/$repo/pulls/$n")
+        if (c != 200) return failure(c, b)
+        val p = JSONObject(b)
+        val (cf, bf) = request("/repos/$repo/pulls/$n/files?per_page=100")
+        if (cf != 200) return failure(cf, bf)
+        val files = JSONArray(bf)
+        var budget = 15000
+        val list = JSONArray()
+        for (i in 0 until files.length()) {
+            val f = files.getJSONObject(i)
+            val patch = f.optString("patch")
+            val piece = patch.take(minOf(budget, 2500)).also { budget -= it.length }
+            list.put(JSONObject().put("caminho", f.optString("filename")).put("situacao", f.optString("status"))
+                .put("linhas_novas", f.optInt("additions")).put("linhas_removidas", f.optInt("deletions"))
+                .put("diferenca", if (piece.length < patch.length) "$piece\n[…cortado…]" else piece))
+        }
+        val state = when {
+            p.optBoolean("merged") -> "juntado"
+            p.optString("state") == "closed" -> "fechado"
+            else -> "aberto"
+        }
+        return JSONObject().put("repositorio", repo).put("numero", n).put("titulo", p.optString("title"))
+            .put("texto", p.optString("body").take(2000)).put("situacao", state).put("rascunho", p.optBoolean("draft"))
+            .put("ramo", p.optJSONObject("head")?.optString("ref").orEmpty()).put("base", p.optJSONObject("base")?.optString("ref").orEmpty())
+            .put("pode_juntar", if (p.isNull("mergeable")) "ainda calculando" else if (p.optBoolean("mergeable")) "sim" else "não (há conflitos)")
+            .put("link", p.optString("html_url")).put("arquivos", list).toString()
+    }
+
+    fun openPull(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val title = args.optString("titulo")
+        if (title.isBlank()) return err("Diga o título do pull request.")
+        val head = ref(args, "ramo", "head", "branch")
+        if (head.isBlank()) return err("Diga em 'ramo' o ramo com as mudanças.")
+        val (base, e1) = branchOrDefault(repo, ref(args, "base"))
+        if (base == null) return e1!!
+        if (head == base) return err("O ramo das mudanças e a base são o mesmo (\"$head\"). Crie um ramo novo, faça as mudanças nele e abra o pull request dele.")
+        val body = JSONObject().put("title", title).put("body", args.optString("texto")).put("head", head).put("base", base)
+            .put("draft", args.optBoolean("rascunho"))
+        val (c, b) = request("/repos/$repo/pulls", "POST", body)
+        if (c == 422 && b.contains("No commits between", ignoreCase = true))
+            return err("O ramo \"$head\" não tem nenhuma mudança em relação a \"$base\". Faça os commits no ramo antes de abrir o pull request.")
+        if (c == 422 && b.contains("already exists", ignoreCase = true))
+            return err("Já existe um pull request aberto do ramo \"$head\". Use github_listar_prs para ver o número.")
+        if (c != 201) return failure(c, b)
+        val o = JSONObject(b)
+        return JSONObject().put("ok", true).put("numero", o.optInt("number")).put("link", o.optString("html_url"))
+            .put("ramo", head).put("base", base).toString()
+    }
+
+    fun mergePull(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val n = args.optInt("numero", 0).takeIf { it > 0 } ?: args.optString("numero").filter { it.isDigit() }.toIntOrNull()
+            ?: return err("Diga o número do pull request em 'numero'.")
+        val method = args.optString("metodo").lowercase().takeIf { it in setOf("merge", "squash", "rebase") } ?: "squash"
+        val body = JSONObject().put("merge_method", method)
+        args.optString("mensagem").takeIf { it.isNotBlank() }?.let { body.put("commit_title", it) }
+        val (c, b) = request("/repos/$repo/pulls/$n/merge", "PUT", body)
+        if (c == 405) return err("O GitHub não deixou juntar o pull request #$n: ${LlmClient.shortDetail(b)}. Pode haver conflito, checagem pendente ou regra do ramo.")
+        if (c == 409) return err("O ramo mudou enquanto eu juntava o pull request #$n. Veja o pull request de novo e tente outra vez.")
+        if (c != 200) return failure(c, b)
+        return JSONObject().put("ok", true).put("numero", n).put("juntado", JSONObject(b).optBoolean("merged"))
+            .put("commit", JSONObject(b).optString("sha")).toString()
+    }
+
     private fun parseFiles(args: JSONObject): JSONArray? =
         args.optJSONArray("arquivos") ?: args.optString("arquivos").takeIf { it.isNotBlank() }?.let { runCatching { JSONArray(it) }.getOrNull() }
 

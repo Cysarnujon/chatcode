@@ -274,7 +274,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val system = Toolkit.buildSystemPrompt(
                 agent, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
                 specs.map { it.name }.toSet(), helpers
-            ) + githubNote(specs.map { it.name }.toSet())
+            ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet())
             var finalText = ""
             try {
                 val (used, result) = runner.runWithFallback(
@@ -344,7 +344,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val system = Toolkit.buildSystemPrompt(
             helper, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
             specs.map { it.name }.toSet(), emptyList()
-        ) + githubNote(specs.map { it.name }.toSet())
+        ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet())
         val r = runner.run(
             Endpoint(p.baseUrl, store.getKey(p.id)), m, system, listOf(HistoryItem("user", task)), specs,
             helper.temperature,

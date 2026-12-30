@@ -151,5 +151,25 @@ class GithubNaConversaTest {
         assertTrue("faltou a árvore: ${second.takeLast(1500)}", second.contains("core/GithubClient.kt"))
         assertTrue("faltou a busca: ${second.take(800)}", second.contains("fun normalizeRepo"))
     }
+
+    @Test fun agenteVeRamosEPedeOSimParaCriarRamo() {
+        server.enqueue(sse(toolCall(0, "c1", "github_listar_ramos", JSONObject()), toolCall(1, "c2", "github_listar_prs", JSONObject())))
+        server.enqueue(sse(toolCall(0, "c3", "github_criar_ramo", JSONObject().put("nome", "teste-que-sera-recusado"))))
+        server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Certo, não criei o ramo."))))))
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Crie um ramo para a melhoria")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
+        rule.onNode(androidx.compose.ui.test.hasText("teste-que-sera-recusado", substring = true), useUnmergedTree = true).assertExists()
+        rule.onNode(androidx.compose.ui.test.hasText("Recusar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
+        rule.onNodeWithTag("ferramenta:github_criar_ramo:recusada", useUnmergedTree = true).assertExists()
+
+        val sent = sentToModel()
+        assertTool("ferramenta:github_listar_ramos:ok", sent)
+        assertTool("ferramenta:github_listar_prs:ok", sent)
+        assertTrue("faltou o ramo padrão: ${sent.takeLast(1500)}", sent.contains("\"ramo_padrao\":\"main\""))
+    }
 }
 
