@@ -106,7 +106,10 @@ class PastasTest {
         val dir = "/sdcard/Documents/CofreTeste"
         shell("rm -rf $dir")
         shell("mkdir -p $dir/Estudos")
-        shell("sh -c 'echo \"# Ideias\" > $dir/Ideias.md'")
+        // executeShellCommand não entende aspas nem ">", então cria o arquivo pelo app e copia com o shell.
+        val src = File(ctx.getExternalFilesDir(null), "Ideias.md").apply { writeText("# Ideias\n") }
+        shell("cp ${src.absolutePath} $dir/Ideias.md")
+        assertTrue("não criou a nota de teste: " + shell("ls $dir"), shell("ls $dir").contains("Ideias.md"))
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.onNodeWithTag("abrir_menu").performClick()
         rule.onNodeWithTag("menu_pastas").performClick()
@@ -121,7 +124,8 @@ class PastasTest {
         device.wait(Until.findObject(By.text(Pattern.compile("(?i)allow|permitir"))), 10_000)!!.click()
 
         rule.waitUntilAtLeastOneExists(hasTestTag("pasta:CofreTeste"), 15_000)
-        rule.waitUntilAtLeastOneExists(hasText("1 arquivos"), 15_000)
+        rule.waitUntilAtLeastOneExists(hasText("arquivos", substring = true).or(hasText("Não consegui", substring = true)), 15_000)
+        rule.onNode(hasText("1 arquivos")).assertExists()
 
         // Grava pelo acesso do seletor, como o agente faz, criando uma subpasta.
         val f = Store(ctx).folders.single()
