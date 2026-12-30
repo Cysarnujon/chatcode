@@ -11,6 +11,7 @@ import com.cysarnujon.chatcode.core.DEFAULT_AGENTS
 import com.cysarnujon.chatcode.core.DEFAULT_PROVIDERS
 import com.cysarnujon.chatcode.core.MemoryItem
 import com.cysarnujon.chatcode.core.Provider
+import com.cysarnujon.chatcode.core.ToolNames
 import com.cysarnujon.chatcode.core.ToolPolicy
 import java.io.File
 
@@ -68,7 +69,17 @@ class Store(context: Context) {
         val saved = Codec.decodeAgents(prefs.getString("agentes", null))
         if (saved.isEmpty()) return DEFAULT_AGENTS
         val missing = DEFAULT_AGENTS.filter { d -> saved.none { it.id == d.id } }
-        return saved + missing
+        var list = saved + missing
+        // Versão 2 das ferramentas (1.0.2): o GitHub chega ao Principal e ao Código.
+        if (prefs.getInt("versao_ferramentas", 1) < 2) {
+            list = list.map { a ->
+                if (a.builtIn && (a.id == "principal" || a.id == "codigo"))
+                    a.copy(tools = a.tools + setOf(ToolNames.GITHUB_LER, ToolNames.GITHUB_MUDAR))
+                else a
+            }
+            prefs.edit().putInt("versao_ferramentas", 2).putString("agentes", Codec.encodeAgents(list)).apply()
+        }
+        return list
     }
 
     fun saveAgents(list: List<Agent>) {
@@ -99,6 +110,42 @@ class Store(context: Context) {
     var speakReplies: Boolean
         get() = prefs.getBoolean("falar_respostas", false)
         set(v) = prefs.edit().putBoolean("falar_respostas", v).apply()
+
+    // ---- GitHub ----
+    var githubToken: String?
+        get() = secure.getString("github_token", null)?.takeIf { it.isNotBlank() }
+        set(v) {
+            if (v.isNullOrBlank()) secure.edit().remove("github_token").apply()
+            else secure.edit().putString("github_token", v.trim()).apply()
+        }
+
+    var githubDefaultRepo: String
+        get() = prefs.getString("github_repo_padrao", "") ?: ""
+        set(v) = prefs.edit().putString("github_repo_padrao", v.trim()).apply()
+
+    // ---- Voz ----
+    var voiceEngine: String
+        get() = prefs.getString("voz_motor", "google") ?: "google"
+        set(v) = prefs.edit().putString("voz_motor", v).apply()
+
+    var googleVoice: String
+        get() = prefs.getString("voz_google", "Kore") ?: "Kore"
+        set(v) = prefs.edit().putString("voz_google", v).apply()
+
+    var deviceVoice: String
+        get() = prefs.getString("voz_aparelho", "") ?: ""
+        set(v) = prefs.edit().putString("voz_aparelho", v).apply()
+
+    var speechRate: Float
+        get() = prefs.getFloat("voz_velocidade", 1f)
+        set(v) = prefs.edit().putFloat("voz_velocidade", v).apply()
+
+    var voiceKey: String?
+        get() = secure.getString("chave_voz_google", null)?.takeIf { it.isNotBlank() }
+        set(v) {
+            if (v.isNullOrBlank()) secure.edit().remove("chave_voz_google").apply()
+            else secure.edit().putString("chave_voz_google", v.trim()).apply()
+        }
 
     fun loadMemory(): List<MemoryItem> = Codec.decodeMemory(prefs.getString("memoria", null))
     fun saveMemory(list: List<MemoryItem>) = prefs.edit().putString("memoria", Codec.encodeMemory(list)).apply()

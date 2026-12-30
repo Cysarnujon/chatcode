@@ -122,6 +122,19 @@ class AppUiTest {
     }
 
     @Test
+    fun escolherVozDoGoogle() {
+        rule.onNodeWithTag("abrir_menu").performClick()
+        rule.onNodeWithTag("menu_voz").performClick()
+        rule.onNodeWithTag("titulo_pagina").assertTextEquals("Voz")
+        rule.onNodeWithTag("motor_google").performClick()
+        rule.onNodeWithTag("voz:Kore").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("voz:Puck").performScrollTo().performClick()
+        assertClaro("voz:Puck")
+        rule.onNodeWithTag("motor_aparelho").performScrollTo().performClick()
+        rule.onNodeWithTag("voz:padrao").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun trocarDeAgente() {
         rule.onNodeWithTag("seletor_agente").performClick()
         rule.onNodeWithTag("agente:Código").performClick()
@@ -132,7 +145,8 @@ class AppUiTest {
     fun paginasDoMenuAbrem() {
         for ((tag, title) in listOf(
             "menu_agentes" to "Agentes", "menu_ferramentas" to "Ferramentas",
-            "menu_cerebro" to "Cérebro", "menu_atualizacao" to "Atualização"
+            "menu_cerebro" to "Cérebro", "menu_atualizacao" to "Atualização",
+            "menu_voz" to "Voz", "menu_github" to "GitHub"
         )) {
             rule.onNodeWithTag("abrir_menu").performClick()
             rule.onNodeWithTag(tag).performClick()

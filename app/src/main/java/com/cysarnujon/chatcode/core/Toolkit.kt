@@ -6,6 +6,7 @@ import org.json.JSONObject
 /** Monta as ferramentas de cada agente e as instruções do sistema. */
 class Toolkit(
     private val builtin: BuiltinTools,
+    private val github: GithubClient? = null,
     private val saveMemory: (String) -> String
 ) {
     companion object {
@@ -84,6 +85,49 @@ class Toolkit(
             "Guarda um fato duradouro sobre a pessoa para as próximas conversas. Use só quando ela pedir para lembrar ou contar algo importante sobre si.",
             schema(Triple("fato", "string", "O fato, em uma frase curta"))
         ) { args -> saveMemory(args.optString("fato").ifBlank { args.optString("texto") }) }
+
+        if (github != null && on(ToolNames.GITHUB_LER)) {
+            out += ToolSpec(
+                "github_listar_repositorios", "Lista os repositórios do GitHub da pessoa.", schema()
+            ) { github.listRepos() }
+            out += ToolSpec(
+                "github_ler_arquivo",
+                "Lê um arquivo ou lista uma pasta de um repositório do GitHub.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome, por exemplo Cysarnujon/chatcode"),
+                    Triple("caminho", "string", "Caminho do arquivo ou pasta; vazio para a raiz"),
+                    Triple("ramo", "string", "Ramo (opcional)"),
+                    required = listOf("repositorio")
+                )
+            ) { args -> github.readFile(args) }
+            out += ToolSpec(
+                "github_listar_issues", "Lista as issues abertas de um repositório.",
+                schema(Triple("repositorio", "string", "dono/nome"))
+            ) { args -> github.listIssues(args) }
+        }
+        if (github != null && on(ToolNames.GITHUB_MUDAR)) {
+            out += ToolSpec(
+                "github_salvar_arquivo",
+                "Cria ou substitui um arquivo inteiro num repositório do GitHub (gera um commit). A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("caminho", "string", "Caminho do arquivo"),
+                    Triple("conteudo", "string", "O conteúdo completo do arquivo"),
+                    Triple("mensagem", "string", "Mensagem do commit, em português"),
+                    Triple("ramo", "string", "Ramo (opcional; padrão do repositório)"),
+                    required = listOf("repositorio", "caminho", "conteudo", "mensagem")
+                )
+            ) { args -> github.saveFile(args) }
+            out += ToolSpec(
+                "github_abrir_issue", "Abre uma issue num repositório do GitHub. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("titulo", "string", "Título"),
+                    Triple("texto", "string", "Descrição"),
+                    required = listOf("repositorio", "titulo")
+                )
+            ) { args -> github.openIssue(args) }
+        }
 
         // Plano: sempre disponível quando o agente tem alguma ferramenta.
         if (out.isNotEmpty() || delegate != null) {

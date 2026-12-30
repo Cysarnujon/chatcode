@@ -103,3 +103,15 @@ class LiveProviderTest {
         assertTrue(out.optString("texto").contains("Kotlin"))
     }
 }
+
+/** Leitura de verdade no GitHub com o token do próprio Actions (só quando ele existe). */
+class LiveGithubTest {
+    @org.junit.Test fun leOReadmeDoChatCode() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val gh = com.cysarnujon.chatcode.core.GithubClient({ token })
+        val out = JSONObject(gh.readFile(JSONObject().put("repositorio", "Cysarnujon/chatcode").put("caminho", "README.md")))
+        println("GitHub: ${out.optString("caminho")} ${out.optString("conteudo").take(40)}")
+        assertTrue(out.optString("conteudo").contains("ChatCode"))
+    }
+}

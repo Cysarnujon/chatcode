@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MoreVert
@@ -98,6 +100,8 @@ fun DrawerContent(
         NavRow(Icons.Filled.Groups, "Agentes", "menu_agentes") { onOpenPage(Page.Agents) }
         NavRow(Icons.Filled.Build, "Ferramentas", "menu_ferramentas") { onOpenPage(Page.Tools) }
         NavRow(Icons.Filled.Psychology, "Cérebro", "menu_cerebro") { onOpenPage(Page.Brain) }
+        NavRow(Icons.Filled.RecordVoiceOver, "Voz", "menu_voz") { onOpenPage(Page.Voice) }
+        NavRow(Icons.Filled.Code, "GitHub", "menu_github") { onOpenPage(Page.Github) }
         NavRow(
             Icons.Filled.SystemUpdate,
             if (vm.updateInfo != null) "Atualização (nova versão)" else "Atualização",

@@ -116,7 +116,10 @@ import com.cysarnujon.chatcode.core.ToolRecord
 import com.cysarnujon.chatcode.core.Toolkit
 import com.cysarnujon.chatcode.core.planSteps
 import com.cysarnujon.chatcode.voice.SpeechInput
-import com.cysarnujon.chatcode.voice.Speaker
+import com.cysarnujon.chatcode.voice.VoiceOut
+import com.cysarnujon.chatcode.core.ToolNames
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -128,6 +131,8 @@ sealed interface Page {
     data object Brain : Page
     data object Tools : Page
     data object Update : Page
+    data object Voice : Page
+    data object Github : Page
 }
 
 @Composable
@@ -139,9 +144,9 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
     var input by rememberSaveable { mutableStateOf(sharedText.orEmpty()) }
 
     val speech = remember { SpeechInput(context) }
-    val speaker = remember { Speaker(context) }
     val main = remember { Handler(Looper.getMainLooper()) }
-    DisposableEffect(Unit) { onDispose { speech.stop(); speaker.shutdown() } }
+    val voice = remember { VoiceOut(context) { msg -> main.post { Toast.makeText(context, msg, Toast.LENGTH_LONG).show() } } }
+    DisposableEffect(Unit) { onDispose { speech.stop(); voice.shutdown() } }
 
     var listening by remember { mutableStateOf(false) }
     var callActive by remember { mutableStateOf(false) }
@@ -188,14 +193,14 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
         )
     }
     fun endCall() {
-        callActive = false; speech.stop(); speaker.stop(); vm.stop()
+        callActive = false; speech.stop(); voice.stop(); vm.stop()
     }
     DisposableEffect(vm) {
         vm.onReplyFinished = { reply ->
             if (callActive) {
                 callStatus = "Falando…"
-                speaker.speak(reply) { main.post { if (callActive) listenForCall() } }
-            } else if (vm.speakReplies) speaker.speak(reply)
+                voice.speak(reply, vm.voiceSettings()) { main.post { if (callActive) listenForCall() } }
+            } else if (vm.speakReplies) voice.speak(reply, vm.voiceSettings())
         }
         onDispose { vm.onReplyFinished = null }
     }
@@ -203,7 +208,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
         if (!vm.sending && callActive && callStatus == "Pensando…") {
             val last = vm.messages().lastOrNull()
             callStatus = "Falando…"
-            speaker.speak(last?.text ?: "Não consegui responder.") { main.post { if (callActive) listenForCall() } }
+            voice.speak(last?.text ?: "Não consegui responder.", vm.voiceSettings()) { main.post { if (callActive) listenForCall() } }
         }
     }
 
@@ -219,6 +224,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
         }
     }
 
+    CompositionLocalProvider(LocalSpeak provides { text: String -> voice.speak(text, vm.voiceSettings()) }) {
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = page == null && !callActive,
@@ -298,7 +304,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
             }
 
             page?.let { current ->
-                PageHost(current, vm, onNavigate = { page = it })
+                PageHost(current, vm, onNavigate = { page = it }, voice = voice)
             }
 
             if (callActive) {
@@ -312,6 +318,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
                 )
             }
         }
+    }
     }
 }
 
@@ -489,6 +496,7 @@ private fun MessageHeader(agent: Agent?, model: String) {
 private fun AssistantMessage(vm: ChatViewModel, msg: ChatMessage, agent: Agent?, isLast: Boolean) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val speak = LocalSpeak.current
     Column(Modifier.fillMaxWidth().testTag(if (msg.error) "resposta_erro" else "resposta_assistente")) {
         MessageHeader(agent, msg.model)
         Spacer(Modifier.height(8.dp))
@@ -508,18 +516,15 @@ private fun AssistantMessage(vm: ChatViewModel, msg: ChatMessage, agent: Agent?,
                     clipboard.setText(AnnotatedString(msg.text))
                     Toast.makeText(context, "Resposta copiada", Toast.LENGTH_SHORT).show()
                 }
-                SmallAction(Icons.Outlined.VolumeUp, "Ouvir resposta") { speakOnce(context, msg.text) }
+                SmallAction(Icons.Outlined.VolumeUp, "Ouvir resposta") { speak(msg.text) }
                 if (isLast) SmallAction(Icons.Filled.Refresh, "Gerar de novo") { vm.regenerate() }
             }
         }
     }
 }
 
-private var sharedSpeaker: Speaker? = null
-private fun speakOnce(context: android.content.Context, text: String) {
-    val s = sharedSpeaker ?: Speaker(context).also { sharedSpeaker = it }
-    s.speak(text)
-}
+/** Lê um texto com a voz escolhida (fornecido pela tela principal). */
+val LocalSpeak = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
 private fun SmallAction(icon: ImageVector, label: String, onClick: () -> Unit) {
@@ -642,7 +647,7 @@ private fun ToolRow(r: ToolRecord) {
 
 private fun toolSummary(r: ToolRecord): String = runCatching {
     val o = org.json.JSONObject(r.arguments)
-    listOf("consulta", "link", "expressao", "fato", "agente", "tarefa").mapNotNull { k ->
+    listOf("consulta", "link", "expressao", "fato", "agente", "tarefa", "repositorio", "caminho", "titulo", "mensagem").mapNotNull { k ->
         o.optString(k).takeIf { it.isNotBlank() }
     }.joinToString(" — ")
 }.getOrDefault("")
@@ -666,10 +671,21 @@ private fun PermissionCard(
             Spacer(Modifier.height(4.dp))
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
         }
+        val preview = runCatching { org.json.JSONObject(record.arguments).optString("conteudo").ifBlank { org.json.JSONObject(record.arguments).optString("texto") } }.getOrDefault("")
+        if (preview.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                preview.take(600) + if (preview.length > 600) "\n[…]" else "",
+                style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Palette.Surface).padding(8.dp)
+            )
+        }
+        val isChange = ToolNames.groupOf(record.name) == ToolNames.GITHUB_MUDAR
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onAllow, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text("Permitir") }
-            OutlinedButton(onClick = onAlways) { Text("Sempre") }
+            if (!isChange) OutlinedButton(onClick = onAlways) { Text("Sempre") }
             TextButton(onClick = onDeny) { Text("Recusar", color = Palette.TextMuted) }
         }
     }

@@ -21,6 +21,8 @@ import com.cysarnujon.chatcode.core.HistoryItem
 import com.cysarnujon.chatcode.core.LlmClient
 import com.cysarnujon.chatcode.core.MemoryItem
 import com.cysarnujon.chatcode.core.Provider
+import com.cysarnujon.chatcode.core.GithubClient
+import com.cysarnujon.chatcode.core.ToolNames
 import com.cysarnujon.chatcode.core.ToolPolicy
 import com.cysarnujon.chatcode.core.ToolRecord
 import com.cysarnujon.chatcode.core.Toolkit
@@ -50,7 +52,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val client = LlmClient()
     private val runner = AgentRunner(client)
     private val builtin = BuiltinTools()
-    private val toolkit = Toolkit(builtin) { fact -> rememberFact(fact) }
+    private val github = GithubClient({ store.githubToken }, { store.githubDefaultRepo })
+    private val toolkit = Toolkit(builtin, github) { fact -> rememberFact(fact) }
 
     var providers by mutableStateOf(store.loadProviders()); private set
     var agents by mutableStateOf(store.loadAgents()); private set
@@ -75,6 +78,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var keyVersion by mutableStateOf(0); private set
 
     var updateInfo by mutableStateOf<Updater.Release?>(null); private set
+
+    // Voz
+    var voiceEngine by mutableStateOf(store.voiceEngine); private set
+    var googleVoice by mutableStateOf(store.googleVoice); private set
+    var deviceVoice by mutableStateOf(store.deviceVoice); private set
+    var speechRate by mutableStateOf(store.speechRate); private set
+    var voiceKeyVersion by mutableStateOf(0); private set
+
+    // GitHub
+    var githubLogin by mutableStateOf<String?>(null); private set
+    var githubRepo by mutableStateOf(store.githubDefaultRepo); private set
+    var githubHasToken by mutableStateOf(store.githubToken != null); private set
 
     /** Chamado quando uma resposta termina (usado pela chamada de voz). */
     var onReplyFinished: ((String) -> Unit)? = null
@@ -264,7 +279,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val result = runner.run(
                     endpoint, model, system, history, specs, agent.temperature,
-                    needsPermission = { policies[it] == ToolPolicy.PERGUNTAR },
+                    needsPermission = { ToolNames.effectivePolicy(it, policies) == ToolPolicy.PERGUNTAR },
                     askPermission = { rec -> askUser(rec, agent.name) },
                     onUpdate = { live = it }
                 )
@@ -318,7 +333,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val r = runner.run(
             Endpoint(p.baseUrl, store.getKey(p.id)), m, system, listOf(HistoryItem("user", task)), specs,
             helper.temperature,
-            needsPermission = { policies[it] == ToolPolicy.PERGUNTAR },
+            needsPermission = { ToolNames.effectivePolicy(it, policies) == ToolPolicy.PERGUNTAR },
             askPermission = { rec -> askUser(rec, helper.name) },
             onUpdate = {}, maxRounds = 6
         )
@@ -342,7 +357,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answerPermission(allow: Boolean, always: Boolean = false) {
         val req = pendingPermission ?: return
-        if (allow && always) setPolicy(req.record.name, ToolPolicy.LIBERADA)
+        val group = ToolNames.groupOf(req.record.name)
+        if (allow && always && group != ToolNames.GITHUB_MUDAR) setPolicy(group, ToolPolicy.LIBERADA)
         req.answer.complete(allow)
         pendingPermission = null
     }
@@ -430,4 +446,39 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun newAgentId(): String = "agente_" + newId().take(8)
 
     fun dismissUpdate() { updateInfo = null }
+
+    // ---- Voz ----
+    /** Chave para as vozes do Google: a colada em Voz ou a de um provedor do Gemini. */
+    fun googleVoiceKey(): String? = store.voiceKey ?: providers
+        .firstOrNull { it.baseUrl.contains("generativelanguage.googleapis.com") && !store.getKey(it.id).isNullOrBlank() }
+        ?.let { store.getKey(it.id) }
+
+    fun googleKeySource(): String = when {
+        store.voiceKey != null -> "chave colada aqui"
+        googleVoiceKey() != null -> "chave do provedor Google Gemini"
+        else -> ""
+    }
+
+    fun voiceSettings() = com.cysarnujon.chatcode.voice.VoiceSettings(
+        engine = voiceEngine, googleVoice = googleVoice, googleKey = googleVoiceKey(),
+        deviceVoice = deviceVoice, rate = speechRate
+    )
+
+    fun setVoiceEngine(v: String) { voiceEngine = v; store.voiceEngine = v }
+    fun setGoogleVoice(v: String) { googleVoice = v; store.googleVoice = v }
+    fun setDeviceVoice(v: String) { deviceVoice = v; store.deviceVoice = v }
+    fun setRate(v: Float) { speechRate = v; store.speechRate = v }
+    fun setVoiceKey(v: String?) { store.voiceKey = v; voiceKeyVersion++ }
+
+    // ---- GitHub ----
+    fun setGithubToken(token: String?) {
+        store.githubToken = token
+        githubHasToken = !token.isNullOrBlank()
+        githubLogin = null
+    }
+
+    fun setGithubRepo(repo: String) { githubRepo = repo.trim(); store.githubDefaultRepo = repo }
+
+    suspend fun testGithub(): Result<String> = withContext(Dispatchers.IO) { github.whoAmI() }
+        .also { r -> r.onSuccess { githubLogin = it } }
 }

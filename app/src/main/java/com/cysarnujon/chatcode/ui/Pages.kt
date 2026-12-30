@@ -76,12 +76,14 @@ import com.cysarnujon.chatcode.core.Provider
 import com.cysarnujon.chatcode.core.ToolNames
 import com.cysarnujon.chatcode.core.ToolPolicy
 import com.cysarnujon.chatcode.update.Updater
+import com.cysarnujon.chatcode.voice.VoiceOut
+import com.cysarnujon.chatcode.core.GeminiVoices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PageHost(page: Page, vm: ChatViewModel, onNavigate: (Page?) -> Unit) {
+fun PageHost(page: Page, vm: ChatViewModel, onNavigate: (Page?) -> Unit, voice: VoiceOut) {
     Box(Modifier.fillMaxSize().background(Palette.Background).imePadding()) {
         when (page) {
             Page.Providers -> ProvidersPage(vm, onBack = { onNavigate(null) }, onEdit = { onNavigate(Page.EditProvider(it)) })
@@ -91,6 +93,8 @@ fun PageHost(page: Page, vm: ChatViewModel, onNavigate: (Page?) -> Unit) {
             Page.Brain -> BrainPage(vm, onBack = { onNavigate(null) })
             Page.Tools -> ToolsPage(vm, onBack = { onNavigate(null) })
             Page.Update -> UpdatePage(vm, onBack = { onNavigate(null) })
+            Page.Voice -> VoicePage(vm, voice, onBack = { onNavigate(null) })
+            Page.Github -> GithubPage(vm, onBack = { onNavigate(null) })
         }
     }
 }
@@ -516,17 +520,6 @@ private fun BrainPage(vm: ChatViewModel, onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.size(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Ler respostas em voz alta", style = MaterialTheme.typography.titleSmall)
-                    Text("Fora da chamada de voz, o app fala cada resposta.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
-                }
-                Switch(
-                    checked = vm.speakReplies, onCheckedChange = { vm.setSpeak(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color.White, checkedThumbColor = Color.Black)
-                )
-            }
         }
     }
 }
@@ -546,7 +539,7 @@ private fun ToolsPage(vm: ChatViewModel, onBack: () -> Unit) {
                     Text(ToolNames.label(t), style = MaterialTheme.typography.titleMedium)
                     Text(ToolNames.describe(t), style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ToolPolicy.values().forEach { pol ->
+                        ToolPolicy.values().filter { !(t == ToolNames.GITHUB_MUDAR && it == ToolPolicy.LIBERADA) }.forEach { pol ->
                             FilterChip(
                                 selected = vm.policies[t] == pol,
                                 onClick = { vm.setPolicy(t, pol) },
@@ -607,6 +600,210 @@ private fun UpdatePage(vm: ChatViewModel, onBack: () -> Unit) {
                     }
                 }
                 progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = Color.White, trackColor = Palette.SurfaceHigh) }
+            }
+        }
+    }
+}
+
+// ===================== Voz =====================
+
+@Composable
+private fun VoicePage(vm: ChatViewModel, voice: VoiceOut, onBack: () -> Unit) {
+    val context = LocalContext.current
+    @Suppress("UNUSED_EXPRESSION") vm.voiceKeyVersion
+    var keyInput by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    var deviceVoices by remember { mutableStateOf(voice.device.portugueseVoices()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        // A lista de vozes do aparelho fica pronta alguns instantes depois de abrir.
+        repeat(10) { if (deviceVoices.isEmpty()) { kotlinx.coroutines.delay(300); deviceVoices = voice.device.portugueseVoices() } }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { voice.stop() } }
+
+    PageScaffold("Voz", onBack) {
+        ScrollBody {
+            Text(
+                "Escolha a voz que lê as respostas e fala na chamada de voz.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = vm.voiceEngine == "google", onClick = { vm.setVoiceEngine("google") },
+                    label = { Text("Vozes do Google") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color.White, selectedLabelColor = Color.Black),
+                    modifier = Modifier.testTag("motor_google")
+                )
+                FilterChip(
+                    selected = vm.voiceEngine == "aparelho", onClick = { vm.setVoiceEngine("aparelho") },
+                    label = { Text("Voz do aparelho") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color.White, selectedLabelColor = Color.Black),
+                    modifier = Modifier.testTag("motor_aparelho")
+                )
+            }
+
+            if (vm.voiceEngine == "google") {
+                SectionCard {
+                    Text("Chave grátis do Gemini", style = MaterialTheme.typography.titleSmall)
+                    val source = vm.googleKeySource()
+                    if (source.isNotBlank()) {
+                        Text("Usando a $source.", style = MaterialTheme.typography.bodySmall, color = Palette.Success)
+                    } else {
+                        Text(
+                            "As vozes do Google usam a cota grátis do Google AI Studio, sem cartão. Pegue a chave no site e cole aqui.",
+                            style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted
+                        )
+                    }
+                    Field(
+                        keyInput, { keyInput = it }, "Colar chave do Gemini",
+                        visual = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailing = {
+                            IconButton(onClick = { showKey = !showKey }) {
+                                Icon(if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = if (showKey) "Esconder chave" else "Mostrar chave")
+                            }
+                        }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryButton("Salvar chave", enabled = keyInput.isNotBlank()) {
+                            vm.setVoiceKey(keyInput); keyInput = ""; vm.notice = "Chave das vozes salva neste aparelho."
+                        }
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) }
+                        }) { Text("Pegar chave grátis") }
+                    }
+                    if (vm.store.voiceKey != null) {
+                        TextButton(onClick = { vm.setVoiceKey(null) }) { Text("Remover chave colada", color = Palette.TextMuted) }
+                    }
+                }
+                Text("Vozes do Google", style = MaterialTheme.typography.titleSmall)
+                GeminiVoices.VOICES.forEach { (name, desc) ->
+                    VoiceRow(
+                        title = name, subtitle = desc, selected = vm.googleVoice == name, tag = "voz:$name",
+                        onSelect = { vm.setGoogleVoice(name) },
+                        onPreview = { voice.preview(vm.voiceSettings().copy(engine = "google", googleVoice = name)) }
+                    )
+                }
+            } else {
+                Text("Vozes do aparelho", style = MaterialTheme.typography.titleSmall)
+                VoiceRow(
+                    title = "Padrão do aparelho", subtitle = "A voz em português que o celular usa", selected = vm.deviceVoice.isBlank(),
+                    tag = "voz:padrao", onSelect = { vm.setDeviceVoice("") },
+                    onPreview = { voice.preview(vm.voiceSettings().copy(engine = "aparelho", deviceVoice = "")) }
+                )
+                if (deviceVoices.isEmpty()) {
+                    Text("Não achei outras vozes em português neste aparelho.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+                }
+                deviceVoices.forEach { (name, label) ->
+                    VoiceRow(
+                        title = label, subtitle = name, selected = vm.deviceVoice == name, tag = "voz:$name",
+                        onSelect = { vm.setDeviceVoice(name) },
+                        onPreview = { voice.preview(vm.voiceSettings().copy(engine = "aparelho", deviceVoice = name)) }
+                    )
+                }
+            }
+
+            Text("Velocidade: ${"%.1f".format(vm.speechRate)}x", style = MaterialTheme.typography.titleSmall)
+            Slider(value = vm.speechRate, onValueChange = { vm.setRate((Math.round(it * 10) / 10f)) }, valueRange = 0.6f..1.8f, steps = 11)
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ler respostas em voz alta", style = MaterialTheme.typography.titleSmall)
+                    Text("Fora da chamada de voz, o app fala cada resposta.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+                }
+                Switch(
+                    checked = vm.speakReplies, onCheckedChange = { vm.setSpeak(it) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Color.White, checkedThumbColor = Color.Black)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceRow(title: String, subtitle: String, selected: Boolean, tag: String, onSelect: () -> Unit, onPreview: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (selected) Palette.SurfaceHigher else Palette.Surface)
+            .border(1.dp, if (selected) Color.White else Palette.Border, RoundedCornerShape(14.dp))
+            .clickable { onSelect() }.padding(start = 14.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = Palette.Text)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+        }
+        TextButton(onClick = onPreview) { Text("Ouvir") }
+    }
+}
+
+// ===================== GitHub =====================
+
+@Composable
+private fun GithubPage(vm: ChatViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    var repo by remember { mutableStateOf(vm.githubRepo) }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun test() {
+        busy = true; status = "Conferindo o token…"
+        scope.launch {
+            vm.testGithub()
+                .onSuccess { status = "Token funcionando. Conta: $it" }
+                .onFailure { status = it.message ?: "O token não funcionou." }
+            busy = false
+        }
+    }
+
+    PageScaffold("GitHub", onBack) {
+        ScrollBody {
+            Text(
+                "Com o token, os agentes Principal e Código leem seus repositórios e podem criar ou editar arquivos e abrir issues. " +
+                    "Cada mudança aparece na conversa e só acontece depois do seu sim. O token fica só neste celular, criptografado.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted
+            )
+            SectionCard {
+                Text(if (vm.githubHasToken) "Token salvo" else "Nenhum token salvo", style = MaterialTheme.typography.titleSmall,
+                    color = if (vm.githubHasToken) Palette.Success else Palette.Text)
+                vm.githubLogin?.let { Text("Conta: $it", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted) }
+                Field(
+                    token, { token = it }, if (vm.githubHasToken) "Trocar o token" else "Colar o token do GitHub",
+                    Modifier.testTag("campo_token_github"),
+                    visual = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailing = {
+                        IconButton(onClick = { show = !show }) {
+                            Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = if (show) "Esconder token" else "Mostrar token")
+                        }
+                    }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton("Salvar e testar", enabled = token.isNotBlank() && !busy) {
+                        vm.setGithubToken(token); token = ""; test()
+                    }
+                    if (vm.githubHasToken) OutlinedButton(enabled = !busy, onClick = { test() }) { Text("Testar") }
+                }
+                if (vm.githubHasToken) {
+                    TextButton(onClick = { vm.setGithubToken(null); status = "Token removido deste aparelho." }) {
+                        Text("Remover token", color = Palette.Danger)
+                    }
+                }
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/tokens"))) }
+                }) {
+                    Text("Criar um token no GitHub")
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color.White, trackColor = Palette.SurfaceHigh)
+            if (status.isNotBlank()) Text(status, color = Palette.TextMuted)
+            SectionCard {
+                Text("Repositório padrão (opcional)", style = MaterialTheme.typography.titleSmall)
+                Text("Usado quando você não diz o repositório na conversa.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+                Field(repo, { repo = it }, "dono/nome", placeholder = "Cysarnujon/chatcode")
+                PrimaryButton("Salvar repositório") { vm.setGithubRepo(repo); vm.notice = "Repositório padrão salvo." }
             }
         }
     }

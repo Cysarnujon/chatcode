@@ -34,6 +34,8 @@ jobs:
       - name: Compilar
         run: gradle assembleDebug assembleDebugAndroidTest --stacktrace
       - name: Testes do núcleo (sem internet e com o Kilo pela internet)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: gradle testDebugUnitTest --stacktrace
       - name: Guardar o APK
         uses: actions/upload-artifact@v4

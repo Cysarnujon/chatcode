@@ -58,7 +58,27 @@ object ToolNames {
     const val BUSCAR = "buscar_na_web"
     const val ABRIR = "abrir_pagina"
     const val MEMORIA = "salvar_memoria"
-    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA)
+    /** Grupos: ler o GitHub e mudar o GitHub (mudar sempre pede o sim). */
+    const val GITHUB_LER = "github_ler"
+    const val GITHUB_MUDAR = "github_mudar"
+    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, GITHUB_LER, GITHUB_MUDAR)
+
+    /** Funções que o modelo chama e o grupo de cada uma. */
+    val GITHUB_READ_FUNCS = listOf("github_listar_repositorios", "github_ler_arquivo", "github_listar_issues")
+    val GITHUB_WRITE_FUNCS = listOf("github_salvar_arquivo", "github_abrir_issue")
+
+    fun groupOf(function: String): String = when (function) {
+        in GITHUB_READ_FUNCS -> GITHUB_LER
+        in GITHUB_WRITE_FUNCS -> GITHUB_MUDAR
+        else -> function
+    }
+
+    /** Mudanças no GitHub nunca ficam liberadas: cada uma espera o sim. */
+    fun effectivePolicy(function: String, policies: Map<String, ToolPolicy>): ToolPolicy {
+        val group = groupOf(function)
+        val p = policies[group] ?: DEFAULT_POLICIES[group] ?: ToolPolicy.LIBERADA
+        return if (group == GITHUB_MUDAR && p == ToolPolicy.LIBERADA) ToolPolicy.PERGUNTAR else p
+    }
 
     fun label(name: String): String = when (name) {
         DATA_HORA -> "Data e hora"
@@ -66,6 +86,13 @@ object ToolNames {
         BUSCAR -> "Buscar na internet"
         ABRIR -> "Abrir página da internet"
         MEMORIA -> "Salvar na memória"
+        GITHUB_LER -> "GitHub: ler"
+        GITHUB_MUDAR -> "GitHub: mudar"
+        "github_listar_repositorios" -> "GitHub: listar repositórios"
+        "github_ler_arquivo" -> "GitHub: ler arquivo"
+        "github_listar_issues" -> "GitHub: ver issues"
+        "github_salvar_arquivo" -> "GitHub: salvar arquivo"
+        "github_abrir_issue" -> "GitHub: abrir issue"
         else -> name
     }
 
@@ -75,6 +102,8 @@ object ToolNames {
         BUSCAR -> "Pesquisa na internet e traz os resultados."
         ABRIR -> "Lê o texto de um site."
         MEMORIA -> "Guarda algo sobre você para as próximas conversas."
+        GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
+        GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
         else -> ""
     }
 
@@ -83,7 +112,9 @@ object ToolNames {
         CALCULADORA to ToolPolicy.LIBERADA,
         BUSCAR to ToolPolicy.LIBERADA,
         ABRIR to ToolPolicy.LIBERADA,
-        MEMORIA to ToolPolicy.PERGUNTAR
+        MEMORIA to ToolPolicy.PERGUNTAR,
+        GITHUB_LER to ToolPolicy.LIBERADA,
+        GITHUB_MUDAR to ToolPolicy.PERGUNTAR
     )
 }
 
@@ -96,7 +127,8 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
         instructions = "Você é o agente Principal do ChatCode, um assistente útil, direto e gentil. " +
             "Responda em português do Brasil, com clareza e sem enrolação. " +
             "Quando a pergunta depende de informação atual ou que você não sabe com certeza, use a ferramenta de busca na internet e diga de onde veio a informação. " +
-            "Para contas, use a calculadora. Quando a pessoa contar algo duradouro sobre ela e pedir para lembrar, use salvar_memoria.",
+            "Para contas, use a calculadora. Quando a pessoa contar algo duradouro sobre ela e pedir para lembrar, use salvar_memoria. " +
+            "Para repositórios do GitHub, use as ferramentas github_; antes de salvar arquivo ou abrir issue, diga o que vai mudar.",
         tools = TODAS, builtIn = true
     ),
     Agent(
@@ -105,7 +137,7 @@ val DEFAULT_AGENTS: List<Agent> = listOf(
         instructions = "Você é o agente Código, especialista em programação (Kotlin, Android, Python, JavaScript, HTML e outros). " +
             "Responda em português do Brasil. Entregue código completo e funcionando em blocos de código com a linguagem indicada, " +
             "explique o essencial em poucas linhas e aponte riscos. Pesquise na internet quando precisar de documentação atual.",
-        tools = setOf(ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.CALCULADORA, ToolNames.DATA_HORA),
+        tools = setOf(ToolNames.BUSCAR, ToolNames.ABRIR, ToolNames.CALCULADORA, ToolNames.DATA_HORA, ToolNames.GITHUB_LER, ToolNames.GITHUB_MUDAR),
         temperature = 0.3, builtIn = true
     ),
     Agent(

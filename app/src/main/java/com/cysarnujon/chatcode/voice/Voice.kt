@@ -103,6 +103,30 @@ class Speaker(context: Context) {
         if (chunks.isEmpty()) done()
     }
 
+    /** Escolhe a voz pelo nome (vazio = padrão em português) e a velocidade. */
+    fun configure(voiceName: String, rate: Float) {
+        if (!ready) return
+        runCatching {
+            val v = if (voiceName.isBlank()) null else tts.voices?.firstOrNull { it.name == voiceName }
+            if (v != null) tts.voice = v else tts.language = Locale("pt", "BR")
+        }
+        runCatching { tts.setSpeechRate(rate) }
+    }
+
+    /** Vozes em português instaladas no aparelho: nome técnico e descrição. */
+    fun portugueseVoices(): List<Pair<String, String>> = runCatching {
+        tts.voices.orEmpty()
+            .filter { it.locale.language == "pt" && !it.features.contains("notInstalled") }
+            .sortedWith(compareBy({ it.locale.country != "BR" }, { it.isNetworkConnectionRequired }, { it.name }))
+            .mapIndexed { i, v ->
+                val country = if (v.locale.country == "BR") "Brasil" else if (v.locale.country == "PT") "Portugal" else v.locale.country
+                val kind = if (v.isNetworkConnectionRequired) "precisa de internet" else "funciona sem internet"
+                v.name to "Voz ${i + 1} · $country · $kind"
+            }
+    }.getOrDefault(emptyList())
+
+    val isReady: Boolean get() = ready
+
     fun stop() { onDone = null; runCatching { tts.stop() } }
     fun shutdown() { runCatching { tts.stop(); tts.shutdown() } }
 
