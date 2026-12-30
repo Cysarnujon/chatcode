@@ -130,11 +130,19 @@ class GithubNaConversaTest {
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
         rule.onNodeWithTag("ferramenta:github_editar_varios:recusada", useUnmergedTree = true).assertExists()
 
-        server.takeRequest()
-        // O org.json do Android escreve "/" como "\/"; lê as mensagens decodificadas.
-        val msgs = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("messages")
-        val second = (0 until msgs.length()).joinToString("\n") { msgs.getJSONObject(it).optString("content") }
-        assertTrue("faltou a árvore: ${second.takeLast(1500)}", second.contains("core/GithubClient.kt"))
+        // Junta o que o app mandou ao modelo em todas as chamadas (o org.json do Android escreve "/" como "\/").
+        val sent = StringBuilder()
+        val paths = mutableListOf<String>()
+        while (true) {
+            val r = server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS) ?: break
+            paths += "${r.method} ${r.path}"
+            val body = runCatching { JSONObject(r.body.readUtf8()) }.getOrNull() ?: continue
+            val msgs = body.optJSONArray("messages") ?: continue
+            for (k in 0 until msgs.length()) sent.append(msgs.getJSONObject(k).optString("role")).append(": ")
+                .append(msgs.getJSONObject(k).optString("content")).append('\n')
+        }
+        val second = sent.toString()
+        assertTrue("faltou a árvore. Chamadas: $paths. Fim: ${second.takeLast(1500)}", second.contains("core/GithubClient.kt"))
         assertTrue("faltou a busca: ${second.take(800)}", second.contains("fun normalizeRepo"))
     }
 }
