@@ -54,6 +54,24 @@ class GithubNaConversaTest {
         )
     )
 
+    /** Tudo o que o app mandou ao modelo (o org.json do Android escreve "/" como "\\/", então decodifica). */
+    private fun sentToModel(): String {
+        val sent = StringBuilder()
+        while (true) {
+            val r = server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS) ?: break
+            val body = runCatching { JSONObject(r.body.readUtf8()) }.getOrNull() ?: continue
+            val msgs = body.optJSONArray("messages") ?: continue
+            for (k in 0 until msgs.length()) sent.append(msgs.getJSONObject(k).optString("role")).append(": ")
+                .append(msgs.getJSONObject(k).optString("content")).append('\n')
+        }
+        return sent.toString()
+    }
+
+    private fun assertTool(tag: String, sent: String) {
+        val ok = runCatching { rule.onNodeWithTag(tag, useUnmergedTree = true).assertExists() }.isSuccess
+        assertTrue("faltou $tag. O que as ferramentas devolveram: ${sent.substringAfter("tool: ", "").take(2500)}", ok)
+    }
+
     @Before fun setUp() {
         val token = InstrumentationRegistry.getArguments().getString("githubToken").orEmpty()
         assumeTrue("Sem token do GitHub para o teste", token.isNotBlank())
@@ -90,14 +108,13 @@ class GithubNaConversaTest {
         rule.onNode(hasContentDescription("Enviar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
 
-        rule.onNodeWithTag("ferramenta:github_listar_repositorios:ok", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("ferramenta:github_ler_arquivo:ok", useUnmergedTree = true).assertExists()
+        val second = sentToModel()
+        assertTool("ferramenta:github_listar_repositorios:ok", second)
+        assertTool("ferramenta:github_ler_arquivo:ok", second)
         rule.onNodeWithTag("resposta_assistente").assertExists()
 
         // O que o app devolveu ao modelo veio do GitHub de verdade.
-        val first = server.takeRequest()
-        assertTrue(JSONObject(first.body.readUtf8()).getJSONArray("messages").getJSONObject(0).getString("content").contains("token da pessoa já está salvo"))
-        val second = server.takeRequest().body.readUtf8()
+        assertTrue(second.contains("token da pessoa já está salvo"))
         assertTrue("faltou a lista de repositórios: $second", second.contains("chatcode"))
         assertTrue("faltou o README: ${second.take(500)}", second.contains("App Android de chat com agentes"))
     }
@@ -121,8 +138,6 @@ class GithubNaConversaTest {
         rule.onNodeWithTag("campo_mensagem").performTextInput("Ache onde normaliza o repositório")
         rule.onNode(hasContentDescription("Enviar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
-        rule.onNodeWithTag("ferramenta:github_arvore:ok", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("ferramenta:github_buscar_codigo:ok", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("previa_mudanca", useUnmergedTree = true).assertExists()
         rule.onNode(androidx.compose.ui.test.hasText("Editar README.md", substring = true), useUnmergedTree = true).assertExists()
 
@@ -130,19 +145,10 @@ class GithubNaConversaTest {
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
         rule.onNodeWithTag("ferramenta:github_editar_varios:recusada", useUnmergedTree = true).assertExists()
 
-        // Junta o que o app mandou ao modelo em todas as chamadas (o org.json do Android escreve "/" como "\/").
-        val sent = StringBuilder()
-        val paths = mutableListOf<String>()
-        while (true) {
-            val r = server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS) ?: break
-            paths += "${r.method} ${r.path}"
-            val body = runCatching { JSONObject(r.body.readUtf8()) }.getOrNull() ?: continue
-            val msgs = body.optJSONArray("messages") ?: continue
-            for (k in 0 until msgs.length()) sent.append(msgs.getJSONObject(k).optString("role")).append(": ")
-                .append(msgs.getJSONObject(k).optString("content")).append('\n')
-        }
-        val second = sent.toString()
-        assertTrue("faltou a árvore. Chamadas: $paths. Fim: ${second.takeLast(1500)}", second.contains("core/GithubClient.kt"))
+        val second = sentToModel()
+        assertTool("ferramenta:github_arvore:ok", second)
+        assertTool("ferramenta:github_buscar_codigo:ok", second)
+        assertTrue("faltou a árvore: ${second.takeLast(1500)}", second.contains("core/GithubClient.kt"))
         assertTrue("faltou a busca: ${second.take(800)}", second.contains("fun normalizeRepo"))
     }
 }
