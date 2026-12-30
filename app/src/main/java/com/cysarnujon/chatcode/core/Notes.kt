@@ -14,6 +14,8 @@ interface NoteStore {
     /** Cria as pastas que faltarem e grava o arquivo inteiro. */
     fun write(path: String, content: String)
     fun delete(path: String)
+    /** Lê vários arquivos de uma vez (o celular lê em paralelo e guarda em cache). */
+    fun readMany(paths: List<String>): Map<String, String> = paths.mapNotNull { p -> read(p)?.let { p to it } }.toMap()
 }
 
 /** Pastas guardadas na memória (para testes). */
@@ -116,8 +118,9 @@ class NotesTools(private val store: () -> NoteStore?) {
         val results = JSONArray()
         var total = 0
         val byName = files.filter { noteName(it.path).contains(needle.removePrefix("#"), ignoreCase = true) }.map { it.path }
+        val texts = st.readMany(files.take(3000).map { it.path })
         for (f in files.take(3000)) {
-            val text = st.read(f.path) ?: continue
+            val text = texts[f.path] ?: continue
             if (isTag) {
                 if (tags(text).any { it.equals(needle.removePrefix("#"), true) || it.startsWith(needle.removePrefix("#") + "/", true) }) {
                     total++
@@ -144,9 +147,8 @@ class NotesTools(private val store: () -> NoteStore?) {
         val path = resolve(st, raw, files) ?: return err("Não achei a nota \"$raw\". Use notas_buscar ou notas_listar para ver o caminho certo.")
         val text = st.read(path) ?: return err("Não consegui ler $path.")
         val name = noteName(path)
-        val backlinks = files.filter { it.path != path && it.path.endsWith(".md") }
-            .filter { f -> st.read(f.path)?.let { t -> links(t).any { l -> noteName(l).equals(name, true) } } == true }
-            .take(50).map { it.path }
+        val others = st.readMany(files.filter { it.path != path && it.path.endsWith(".md") && it.size < 1_000_000 }.map { it.path })
+        val backlinks = others.filter { (_, t) -> t.contains("[[") && links(t).any { l -> noteName(l).equals(name, true) } }.keys.take(50).toList()
         val cut = text.length > 30000
         return JSONObject().put("caminho", path)
             .put("propriedades", frontmatter(text).first)
@@ -240,9 +242,10 @@ class NotesTools(private val store: () -> NoteStore?) {
         val updated = JSONArray()
         if (oldName != newName && args.optBoolean("atualizar_links", true)) {
             val rx = Regex("(!?\\[\\[)([^\\]|#^]*/)?" + Regex.escape(oldName) + "(\\.md)?(?=[\\]|#^])", RegexOption.IGNORE_CASE)
+            val texts = st.readMany(files.filter { it.path != from && it.path.endsWith(".md") }.map { it.path })
             for (f in files) {
                 if (f.path == from || !f.path.endsWith(".md")) continue
-                val t = st.read(f.path) ?: continue
+                val t = texts[f.path] ?: continue
                 val n = rx.replace(t) { m -> m.groupValues[1] + m.groupValues[2] + newName }
                 if (n != t) { st.write(f.path, n); updated.put(f.path) }
             }

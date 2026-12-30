@@ -232,7 +232,7 @@ fun ChatApp(vm: ChatViewModel, sharedText: String? = null) {
         }
     }
 
-    CompositionLocalProvider(LocalSpeak provides { text: String -> voice.speak(text, vm.voiceSettings()) }) {
+    CompositionLocalProvider(LocalSpeak provides { text: String -> voice.speak(text, vm.voiceSettings()) }, LocalNotesProgress provides vm.notesProgress) {
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = page == null && !callActive,
@@ -542,6 +542,8 @@ private fun AssistantMessage(vm: ChatViewModel, msg: ChatMessage, agent: Agent?,
 
 /** Lê um texto com a voz escolhida (fornecido pela tela principal). */
 val LocalSpeak = staticCompositionLocalOf<(String) -> Unit> { {} }
+/** Quanto do cofre já foi lido, para mostrar enquanto as ferramentas de notas trabalham. */
+val LocalNotesProgress = androidx.compose.runtime.compositionLocalOf<String?> { null }
 
 @Composable
 private fun SmallAction(icon: ImageVector, label: String, onClick: () -> Unit) {
@@ -602,7 +604,8 @@ private fun ToolList(records: List<ToolRecord>) {
     val steps = Toolkit.planSteps(records)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
         if (steps.isNotEmpty()) PlanBox(steps)
-        records.filter { it.name != AgentRunner.PLAN_TOOL }.forEach { ToolRow(it) }
+        val progress = LocalNotesProgress.current
+        records.filter { it.name != AgentRunner.PLAN_TOOL }.forEach { ToolRow(it, progress) }
     }
 }
 
@@ -624,7 +627,7 @@ private fun PlanBox(steps: List<Pair<String, Boolean>>) {
 }
 
 @Composable
-private fun ToolRow(r: ToolRecord) {
+private fun ToolRow(r: ToolRecord, progress: String? = null) {
     var open by remember { mutableStateOf(false) }
     val (icon, color) = when (r.status) {
         "ok" -> "✓" to Palette.Success
@@ -648,6 +651,9 @@ private fun ToolRow(r: ToolRecord) {
                 },
                 style = MaterialTheme.typography.labelSmall, color = Palette.TextFaint
             )
+        }
+        if (r.status == "rodando" && r.name.startsWith("notas_")) {
+            Text(progress ?: "Lendo o cofre…", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted, modifier = Modifier.testTag("lendo_cofre"))
         }
         val errorText = if (r.status == "erro") runCatching { org.json.JSONObject(r.result).optString("erro") }.getOrDefault("") else ""
         if (errorText.isNotBlank()) {

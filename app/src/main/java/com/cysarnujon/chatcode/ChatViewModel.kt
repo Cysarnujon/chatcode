@@ -53,9 +53,27 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val runner = AgentRunner(client)
     private val builtin = BuiltinTools()
     private val github = GithubClient({ store.githubToken }, { store.githubDefaultRepo })
-    private val notes = com.cysarnujon.chatcode.core.NotesTools({
-        store.folders.takeIf { it.isNotEmpty() }?.let { com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), it) }
-    })
+    /** O mesmo cofre entre as ferramentas: o índice e as notas ficam guardados e só o que mudou é lido de novo. */
+    private var noteStore: com.cysarnujon.chatcode.data.DeviceNoteStore? = null
+    private var noteStoreFolders: List<com.cysarnujon.chatcode.data.Folder> = emptyList()
+    var notesProgress by mutableStateOf<String?>(null)
+
+    @Synchronized
+    private fun currentNoteStore(): com.cysarnujon.chatcode.data.DeviceNoteStore? {
+        val f = store.folders
+        if (f.isEmpty()) { noteStore?.close(); noteStore = null; return null }
+        if (noteStore == null || f != noteStoreFolders) {
+            noteStore?.close()
+            noteStore = com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), f).also { st ->
+                st.onProgress = { msg -> viewModelScope.launch(Dispatchers.Main) { notesProgress = msg } }
+            }
+            noteStoreFolders = f
+        }
+        viewModelScope.launch(Dispatchers.Main) { notesProgress = "Lendo o cofre…" }
+        return noteStore
+    }
+
+    private val notes = com.cysarnujon.chatcode.core.NotesTools({ currentNoteStore() })
     private val toolkit = Toolkit(
         builtin, github, notes, com.cysarnujon.chatcode.core.Quotes(),
         com.cysarnujon.chatcode.core.Weather(), com.cysarnujon.chatcode.core.YoutubeTranscript(),
@@ -566,7 +584,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Quantos arquivos a pasta tem (para mostrar na aba Pastas). */
     suspend fun countFiles(folder: com.cysarnujon.chatcode.data.Folder): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching { com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), listOf(folder)).list().size }
+        runCatching {
+            val st = com.cysarnujon.chatcode.data.DeviceNoteStore(getApplication(), listOf(folder), cacheDir = null)
+            try { st.list().size } finally { st.close() }
+        }
     }
 
     // ---- GitHub ----
