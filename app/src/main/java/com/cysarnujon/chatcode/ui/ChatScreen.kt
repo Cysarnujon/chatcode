@@ -137,6 +137,7 @@ sealed interface Page {
     data object Voice : Page
     data object Github : Page
     data object Folders : Page
+    data object Phone : Page
 }
 
 @Composable

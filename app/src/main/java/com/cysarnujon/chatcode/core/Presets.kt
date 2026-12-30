@@ -68,13 +68,18 @@ object ToolNames {
     const val COTACOES = "cotacoes"
     /** Ler de novo os arquivos anexados na conversa. */
     const val ANEXOS = "anexos"
+    /** Celular: ver agenda e lembretes; criar ou apagar lembretes, alarmes e compromissos (mudar sempre pede o sim). */
+    const val CELULAR_LER = "celular_ler"
+    const val CELULAR_MUDAR = "celular_mudar"
+    val PHONE_READ_FUNCS = listOf("agenda_ver", "lembretes_listar")
+    val PHONE_WRITE_FUNCS = listOf("lembrete_criar", "lembrete_apagar", "alarme_criar", "agenda_criar", "agenda_apagar")
     const val CLIMA = "clima"
     const val YOUTUBE = "youtube"
-    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
+    val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, COTACOES, ANEXOS, CLIMA, YOUTUBE, CELULAR_LER, CELULAR_MUDAR, GITHUB_LER, GITHUB_MUDAR, PASTAS_LER, PASTAS_MUDAR)
     val QUOTE_FUNCS = listOf("cotacao_moedas", "indicadores_brasil", "cotacao_acoes")
 
     /** Grupos que nunca ficam liberados: cada uso espera o Permitir. */
-    val ALWAYS_ASK = setOf(GITHUB_MUDAR, PASTAS_MUDAR)
+    val ALWAYS_ASK = setOf(GITHUB_MUDAR, PASTAS_MUDAR, CELULAR_MUDAR)
     val NOTES_READ_FUNCS = listOf("notas_listar", "notas_buscar", "notas_ler")
     val NOTES_WRITE_FUNCS = listOf("notas_editar", "notas_mover")
 
@@ -89,6 +94,8 @@ object ToolNames {
         in NOTES_WRITE_FUNCS -> PASTAS_MUDAR
         in QUOTE_FUNCS -> COTACOES
         "ler_anexo" -> ANEXOS
+        in PHONE_READ_FUNCS -> CELULAR_LER
+        in PHONE_WRITE_FUNCS -> CELULAR_MUDAR
         "previsao_do_tempo" -> CLIMA
         "transcricao_youtube" -> YOUTUBE
         else -> function
@@ -109,6 +116,15 @@ object ToolNames {
         MEMORIA -> "Salvar na memória"
         GITHUB_LER -> "GitHub: ler"
         GITHUB_MUDAR -> "GitHub: mudar"
+        CELULAR_LER -> "Celular: ver agenda e lembretes"
+        CELULAR_MUDAR -> "Celular: criar lembretes, alarmes e compromissos"
+        "agenda_ver" -> "Ver a agenda"
+        "lembretes_listar" -> "Ver os lembretes"
+        "lembrete_criar" -> "Criar lembrete"
+        "lembrete_apagar" -> "Apagar lembrete"
+        "alarme_criar" -> "Criar alarme ou timer"
+        "agenda_criar" -> "Criar compromisso na agenda"
+        "agenda_apagar" -> "Apagar compromisso da agenda"
         CLIMA -> "Clima"
         YOUTUBE -> "Vídeos do YouTube"
         "previsao_do_tempo" -> "Previsão do tempo"
@@ -162,6 +178,8 @@ object ToolNames {
         MEMORIA -> "Guarda algo sobre você para as próximas conversas."
         GITHUB_LER -> "Lê seus repositórios, arquivos e issues (precisa do token na aba GitHub)."
         GITHUB_MUDAR -> "Cria e edita arquivos e abre issues. Cada mudança espera o seu sim."
+        CELULAR_LER -> "Lê os compromissos da agenda do celular e os lembretes do ChatCode (precisa permitir a agenda na aba Celular)."
+        CELULAR_MUDAR -> "Cria e apaga lembretes com notificação, alarmes e timers no relógio e compromissos na agenda. Cada um espera o seu sim."
         CLIMA -> "Tempo agora e previsão de até 16 dias de qualquer cidade, pela Open-Meteo (grátis)."
         YOUTUBE -> "Lê a transcrição (legendas) de um vídeo do YouTube pelo link, para resumir ou responder sobre ele."
         COTACOES -> "Dólar, euro, cripto, Selic, CDI, IPCA e ações, por serviços grátis (Banco Central e outros)."
@@ -182,6 +200,8 @@ object ToolNames {
         PASTAS_LER to ToolPolicy.LIBERADA,
         COTACOES to ToolPolicy.LIBERADA,
         CLIMA to ToolPolicy.LIBERADA,
+        CELULAR_LER to ToolPolicy.LIBERADA,
+        CELULAR_MUDAR to ToolPolicy.PERGUNTAR,
         YOUTUBE to ToolPolicy.LIBERADA,
         ANEXOS to ToolPolicy.LIBERADA,
         PASTAS_MUDAR to ToolPolicy.PERGUNTAR

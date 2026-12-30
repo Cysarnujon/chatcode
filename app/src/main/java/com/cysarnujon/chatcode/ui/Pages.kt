@@ -96,6 +96,7 @@ fun PageHost(page: Page, vm: ChatViewModel, onNavigate: (Page?) -> Unit, voice: 
             Page.Voice -> VoicePage(vm, voice, onBack = { onNavigate(null) })
             Page.Github -> GithubPage(vm, onBack = { onNavigate(null) })
             Page.Folders -> FoldersPage(vm, onBack = { onNavigate(null) })
+            Page.Phone -> PhonePage(vm, onBack = { onNavigate(null) })
         }
     }
 }
@@ -865,6 +866,70 @@ private fun FoldersPage(vm: ChatViewModel, onBack: () -> Unit) {
                 "No Obsidian, a pasta do cofre costuma ficar em Documentos. No seletor, abra a pasta do cofre e toque em Usar esta pasta.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted
             )
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun PhonePage(vm: ChatViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) { tick++; vm.refreshReminders() } }
+        lifecycle.lifecycle.addObserver(obs)
+        onDispose { lifecycle.lifecycle.removeObserver(obs) }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshReminders() }
+    val p = com.cysarnujon.chatcode.data.AndroidPhone
+    @Suppress("UNUSED_VARIABLE") val t = tick
+    val calendarOk = p.hasPermission(context, android.Manifest.permission.READ_CALENDAR) && p.hasPermission(context, android.Manifest.permission.WRITE_CALENDAR)
+    val notifyOk = p.canNotify(context)
+    val exactOk = p.canExact(context)
+    PageScaffold("Celular", onBack) {
+        ScrollBody {
+            Text(
+                "Os agentes veem a sua agenda e criam lembretes, alarmes e compromissos. Criar ou apagar sempre espera o seu Permitir. " +
+                    "Os lembretes avisam por notificação, mesmo com o app fechado.",
+                style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted
+            )
+            SectionCard {
+                Text("Agenda", style = MaterialTheme.typography.titleSmall)
+                Text(if (calendarOk) "Permitida" else "Ainda não permitida", color = if (calendarOk) Palette.Success else Palette.TextMuted, modifier = Modifier.testTag("estado_agenda"))
+                if (!calendarOk) PrimaryButton("Permitir agenda", Modifier.testTag("permitir_agenda")) {
+                    ask.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+                }
+            }
+            SectionCard {
+                Text("Notificações dos lembretes", style = MaterialTheme.typography.titleSmall)
+                Text(if (notifyOk) "Permitidas" else "Ainda não permitidas", color = if (notifyOk) Palette.Success else Palette.TextMuted)
+                if (!notifyOk && android.os.Build.VERSION.SDK_INT >= 33) PrimaryButton("Permitir notificações") {
+                    ask.launch(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS))
+                }
+            }
+            SectionCard {
+                Text("Lembrete na hora certa", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (exactOk) "Permitido: os lembretes tocam no minuto marcado." else "Sem essa permissão, o Android pode atrasar o lembrete alguns minutos.",
+                    color = if (exactOk) Palette.Success else Palette.TextMuted
+                )
+                if (!exactOk && android.os.Build.VERSION.SDK_INT >= 31) OutlinedButton(onClick = {
+                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
+                }) { Text("Abrir o ajuste") }
+            }
+            SectionCard {
+                Text("Lembretes marcados", style = MaterialTheme.typography.titleSmall)
+                if (vm.reminders.isEmpty()) Text("Nenhum lembrete.", color = Palette.TextMuted)
+                for (r in vm.reminders) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("lembrete:${r.text}")) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.text, style = MaterialTheme.typography.bodyMedium)
+                        Text(com.cysarnujon.chatcode.core.TimeText.show(r.at, java.time.ZoneId.systemDefault()) + if (r.repeat != "nenhum") " · ${r.repeat}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
+                    }
+                    IconButton(onClick = { vm.deleteReminder(r.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Apagar o lembrete ${r.text}") }
+                }
+            }
         }
     }
 }

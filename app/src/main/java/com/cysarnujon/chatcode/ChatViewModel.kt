@@ -59,6 +59,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val toolkit = Toolkit(
         builtin, github, notes, com.cysarnujon.chatcode.core.Quotes(),
         com.cysarnujon.chatcode.core.Weather(), com.cysarnujon.chatcode.core.YoutubeTranscript(),
+        com.cysarnujon.chatcode.core.PhoneTools({ phone }),
         attachments = {
             currentConversation()?.messages.orEmpty().mapNotNull { m -> m.fileName?.let { n -> m.fileText?.let { n to it } } }
         }
@@ -319,7 +320,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val system = Toolkit.buildSystemPrompt(
                 agent, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
                 specs.map { it.name }.toSet(), helpers
-            ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet())
+            ) + guides(specs.map { it.name }.toSet())
             var finalText = ""
             try {
                 val (used, result) = runner.runWithFallback(
@@ -389,7 +390,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val system = Toolkit.buildSystemPrompt(
             helper, brainInstructions, if (memoryEnabled) memory else emptyList(), nowText(),
             specs.map { it.name }.toSet(), emptyList()
-        ) + githubNote(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.githubWorkflow(specs.map { it.name }.toSet()) + com.cysarnujon.chatcode.core.notesWorkflow(specs.map { it.name }.toSet())
+        ) + guides(specs.map { it.name }.toSet())
         val r = runner.run(
             Endpoint(p.baseUrl, store.getKey(p.id)), m, system, listOf(HistoryItem("user", task)), specs,
             helper.temperature,
@@ -530,6 +531,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun setRate(v: Float) { speechRate = v; store.speechRate = v }
     fun setVoiceKey(v: String?) { store.voiceKey = v; voiceKeyVersion++ }
 
+    // ---- Celular: lembretes, alarmes e agenda ----
+    val phone by lazy { com.cysarnujon.chatcode.data.AndroidPhone(getApplication()) }
+    var reminders by mutableStateOf(emptyList<com.cysarnujon.chatcode.core.Reminder>()); private set
+    fun refreshReminders() { reminders = phone.reminders().sortedBy { it.at } }
+    fun deleteReminder(id: String) { phone.deleteReminder(id); refreshReminders() }
+
     // ---- Pastas ----
     var folders by mutableStateOf(store.folders); private set
 
@@ -576,6 +583,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         githubRepo = clean; store.githubDefaultRepo = clean
         return true
     }
+
+    /** Orientações extras do sistema, conforme as ferramentas que o agente tem. */
+    private fun guides(names: Set<String>): String = githubNote(names) + com.cysarnujon.chatcode.core.githubWorkflow(names) +
+        com.cysarnujon.chatcode.core.notesWorkflow(names) +
+        com.cysarnujon.chatcode.core.phoneWorkflow(names, java.time.LocalDateTime.now().withSecond(0).withNano(0).toString())
 
     private fun githubNote(toolNames: Set<String>): String {
         if (toolNames.none { it.startsWith("github_") }) return ""

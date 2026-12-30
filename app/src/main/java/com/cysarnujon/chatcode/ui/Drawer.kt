@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
@@ -104,6 +105,7 @@ fun DrawerContent(
         NavRow(Icons.Filled.RecordVoiceOver, "Voz", "menu_voz") { onOpenPage(Page.Voice) }
         NavRow(Icons.Filled.Code, "GitHub", "menu_github") { onOpenPage(Page.Github) }
         NavRow(Icons.Filled.Folder, "Pastas", "menu_pastas") { onOpenPage(Page.Folders) }
+        NavRow(Icons.Filled.PhoneAndroid, "Celular", "menu_celular") { onOpenPage(Page.Phone) }
         NavRow(
             Icons.Filled.SystemUpdate,
             if (vm.updateInfo != null) "Atualização (nova versão)" else "Atualização",

@@ -11,6 +11,7 @@ class Toolkit(
     private val quotes: Quotes? = null,
     private val weather: Weather? = null,
     private val youtube: YoutubeTranscript? = null,
+    private val phone: PhoneTools? = null,
     /** Arquivos anexados na conversa atual: nome e texto. */
     private val attachments: () -> List<Pair<String, String>> = { emptyList() },
     private val saveMemory: (String) -> String
@@ -317,6 +318,37 @@ class Toolkit(
             "transcricao_youtube", "Lê a transcrição (legendas) de um vídeo do YouTube pelo link, com o tempo de cada trecho. Use para resumir ou responder sobre o vídeo.",
             schema(Triple("video", "string", "Link do vídeo ou o código dele"), Triple("idioma", "string", "Idioma preferido (padrão pt)"), required = listOf("video"))
         ) { args -> youtube.transcript(args) }
+        if (phone != null && on(ToolNames.CELULAR_LER)) {
+            out += ToolSpec(
+                "agenda_ver", "Mostra os compromissos da agenda do celular num período (padrão: os próximos 7 dias).",
+                schema(Triple("inicio", "string", "Início, por exemplo 2026-12-31 (opcional; padrão hoje)"), Triple("fim", "string", "Fim (opcional)"),
+                    Triple("dias", "integer", "Quantos dias a partir do início, se não houver fim (padrão 7)"), required = listOf())
+            ) { args -> phone.listEvents(args) }
+            out += ToolSpec("lembretes_listar", "Lista os lembretes do ChatCode que ainda vão tocar.", schema()) { phone.listReminders() }
+        }
+        if (phone != null && on(ToolNames.CELULAR_MUDAR)) {
+            out += ToolSpec(
+                "lembrete_criar", "Cria um lembrete que aparece como notificação no celular no horário. A pessoa precisa aprovar.",
+                schema(Triple("texto", "string", "O que lembrar"), Triple("quando", "string", "Data e hora, por exemplo 2026-12-31T09:00"),
+                    Triple("repetir", "string", "nenhum (padrão), diario, dias_uteis, semanal ou mensal"), required = listOf("texto", "quando"))
+            ) { args -> phone.createReminder(args) }
+            out += ToolSpec("lembrete_apagar", "Apaga um lembrete do ChatCode pelo id. A pessoa precisa aprovar.",
+                schema(Triple("id", "string", "O id do lembrete (veja com lembretes_listar)"))) { args -> phone.deleteReminder(args) }
+            out += ToolSpec(
+                "alarme_criar", "Cria um alarme (com hora) ou um timer (com minutos) no relógio do celular. A pessoa precisa aprovar.",
+                schema(Triple("hora", "string", "Hora do alarme, por exemplo 06:30"), Triple("dias", "string", "Dias que repete, por exemplo seg,ter,qua,qui,sex (opcional)"),
+                    Triple("timer_minutos", "integer", "Para um timer: quantos minutos"), Triple("nome", "string", "Nome do alarme ou timer"), required = listOf())
+            ) { args -> phone.alarm(args) }
+            out += ToolSpec(
+                "agenda_criar", "Cria um compromisso na agenda do celular. A pessoa precisa aprovar.",
+                schema(Triple("titulo", "string", "Título"), Triple("inicio", "string", "Início, por exemplo 2026-12-31T14:00"),
+                    Triple("fim", "string", "Fim (opcional; padrão 1 hora depois)"), Triple("local", "string", "Local (opcional)"),
+                    Triple("descricao", "string", "Descrição (opcional)"), Triple("dia_inteiro", "boolean", "true para o dia inteiro"),
+                    Triple("lembrar_minutos_antes", "integer", "Aviso quantos minutos antes (opcional)"), required = listOf("titulo", "inicio"))
+            ) { args -> phone.addEvent(args) }
+            out += ToolSpec("agenda_apagar", "Apaga um compromisso da agenda pelo id. A pessoa precisa aprovar.",
+                schema(Triple("id", "integer", "O id do compromisso (veja com agenda_ver)"))) { args -> phone.deleteEvent(args) }
+        }
         if (on(ToolNames.ANEXOS)) {
             out += ToolSpec(
                 "ler_anexo", "Lê um arquivo anexado nesta conversa, por partes de $ATTACH_CHUNK caracteres.",
@@ -439,6 +471,13 @@ fun permissionPreview(name: String, argsJson: String): String = runCatching {
     if (name == "github_rodar_codigo") return@runCatching "Linguagem: " + o.optString("linguagem").ifBlank { "python" } + "\n\n" +
         o.optString("codigo") + "\n\nRoda no GitHub Actions de " + o.optString("repositorio").ifBlank { "repositório padrão" } +
         ". Se ainda não existir, adiciona o arquivo " + CodeRunner.WORKFLOW_PATH + "."
+    if (name == "lembrete_criar") return@runCatching "Lembrete: " + o.optString("texto") + "\nQuando: " + o.optString("quando").replace('T', ' ') +
+        o.optString("repetir").takeIf { it.isNotBlank() && it != "nenhum" }?.let { "\nRepete: $it" }.orEmpty()
+    if (name == "agenda_criar") return@runCatching "Compromisso: " + o.optString("titulo") + "\nInício: " + o.optString("inicio").replace('T', ' ') +
+        o.optString("fim").takeIf { it.isNotBlank() }?.let { "\nFim: " + it.replace('T', ' ') }.orEmpty() +
+        o.optString("local").takeIf { it.isNotBlank() }?.let { "\nLocal: $it" }.orEmpty()
+    if (name == "alarme_criar") return@runCatching if (o.optInt("timer_minutos", 0) > 0) "Timer de ${o.optInt("timer_minutos")} minutos" + o.optString("nome").let { if (it.isBlank()) "" else ": $it" }
+        else "Alarme às " + o.optString("hora") + o.optString("dias").let { if (it.isBlank()) "" else " ($it)" } + o.optString("nome").let { if (it.isBlank()) "" else ": $it" }
     if (name == "notas_mover") return@runCatching "Mover " + o.optString("de") + " para " + o.optString("para") + " e atualizar os links que apontam para ela."
     if (name != "github_editar_varios" && name != "notas_editar") return@runCatching o.optString("conteudo").ifBlank { o.optString("texto") }
     val files = o.optJSONArray("arquivos") ?: JSONArray(o.optString("arquivos"))
@@ -528,4 +567,11 @@ fun readAttachment(files: List<Pair<String, String>>, args: JSONObject): String 
     return JSONObject().put("arquivo", file.first).put("inicio", start).put("fim", next).put("total", file.second.length)
         .put("texto", part).apply { if (next < file.second.length) put("dica", "Para continuar, use inicio=$next.") }
         .put("arquivos_na_conversa", JSONArray(files.map { it.first }.distinct())).toString()
+}
+
+/** Como usar o celular (agenda, lembretes e alarmes), conforme as ferramentas que o agente tem. */
+fun phoneWorkflow(toolNames: Set<String>, nowIso: String): String {
+    if (toolNames.none { it in ToolNames.PHONE_READ_FUNCS || it in ToolNames.PHONE_WRITE_FUNCS }) return ""
+    return "\n\nCelular: agora é $nowIso no fuso do aparelho; escreva datas como 2026-12-31T09:00. Antes de marcar, veja a agenda para não chocar horários. " +
+        "Para criar ou apagar lembrete, alarme ou compromisso, diga antes o que vai fazer; a pessoa aprova cada um."
 }

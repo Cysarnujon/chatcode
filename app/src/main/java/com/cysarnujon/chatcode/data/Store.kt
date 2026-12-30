@@ -109,6 +109,11 @@ class Store(context: Context) {
             }
             prefs.edit().putInt("versao_ferramentas", 5).putString("agentes", Codec.encodeAgents(list)).apply()
         }
+        // Versão 6 (1.0.13): lembretes, alarmes e agenda chegam ao Principal.
+        if (prefs.getInt("versao_ferramentas", 1) < 6) {
+            list = list.map { a -> if (a.builtIn && a.id == "principal") a.copy(tools = a.tools + setOf(ToolNames.CELULAR_LER, ToolNames.CELULAR_MUDAR)) else a }
+            prefs.edit().putInt("versao_ferramentas", 6).putString("agentes", Codec.encodeAgents(list)).apply()
+        }
         return list
     }
 
