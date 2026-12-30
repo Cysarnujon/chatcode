@@ -214,6 +214,17 @@ class Toolkit(
                 )
             ) { args -> github.rerun(args) }
             out += ToolSpec(
+                "github_rodar_codigo",
+                "Roda um trecho de código (python, node, bash, kotlin ou java) no GitHub Actions do repositório e devolve a saída. " +
+                    "Use para testar código de verdade em vez de supor o resultado. A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome do repositório onde rodar"),
+                    Triple("linguagem", "string", "python, node, bash, kotlin ou java"),
+                    Triple("codigo", "string", "O programa completo"),
+                    required = listOf("repositorio", "linguagem", "codigo")
+                )
+            ) { args -> kotlinx.coroutines.runInterruptible { github.runCode(args) } }
+            out += ToolSpec(
                 "github_abrir_issue", "Abre uma issue num repositório do GitHub. A pessoa precisa aprovar.",
                 schema(
                     Triple("repositorio", "string", "dono/nome"),
@@ -311,6 +322,9 @@ internal fun editManySchema(): JSONObject {
 /** Texto que o cartão de permissão mostra para a pessoa conferir antes de aprovar. */
 fun permissionPreview(name: String, argsJson: String): String = runCatching {
     val o = JSONObject(argsJson)
+    if (name == "github_rodar_codigo") return@runCatching "Linguagem: " + o.optString("linguagem").ifBlank { "python" } + "\n\n" +
+        o.optString("codigo") + "\n\nRoda no GitHub Actions de " + o.optString("repositorio").ifBlank { "repositório padrão" } +
+        ". Se ainda não existir, adiciona o arquivo " + CodeRunner.WORKFLOW_PATH + "."
     if (name != "github_editar_varios") return@runCatching o.optString("conteudo").ifBlank { o.optString("texto") }
     val files = o.optJSONArray("arquivos") ?: JSONArray(o.optString("arquivos"))
     buildString {
@@ -351,6 +365,7 @@ fun githubWorkflow(toolNames: Set<String>): String {
             append(" Para mudanças maiores, crie um ramo (github_criar_ramo), faça os commits nele com o campo ramo preenchido e abra um pull request (github_abrir_pr).")
             append(" Só junte um pull request (github_juntar_pr) quando a pessoa pedir.")
             append(" Depois de um commit, confira o build com github_ver_actions; se falhou, leia o erro com github_ver_execucao, corrija e confira de novo.")
+            append(" Para testar um trecho de código de verdade, rode com github_rodar_codigo em vez de supor a saída.")
             append(" Antes de qualquer mudança, diga em poucas palavras o que vai mudar; a pessoa aprova cada uma.")
         }
     }

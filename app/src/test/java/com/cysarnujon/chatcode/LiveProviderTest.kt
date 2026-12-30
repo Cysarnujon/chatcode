@@ -168,3 +168,14 @@ class LiveGithubActionsTest {
         assertTrue(failed.toString().take(3000), failed.toString().contains("FAILED") || failed.toString().contains("AssertionError"))
     }
 }
+
+class LiveGithubRodarTest {
+    @org.junit.Test fun rodaPythonNoActionsDeVerdade() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val gh = com.cysarnujon.chatcode.core.GithubClient({ token })
+        val out = JSONObject(gh.runCode(JSONObject().put("repositorio", "Cysarnujon/chatcode").put("linguagem", "python").put("codigo", "print(sum(range(1, 11)))")))
+        println("GitHub rodar: $out")
+        assertTrue(out.toString(), out.optString("saida") == "55")
+    }
+}

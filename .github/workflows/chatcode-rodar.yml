@@ -1,0 +1,46 @@
+name: ChatCode rodar código
+run-name: ChatCode ${{ inputs.pedido }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      linguagem:
+        description: "python, node, bash, kotlin ou java"
+        required: true
+        default: python
+      codigo:
+        description: "Código a rodar"
+        required: true
+      pedido:
+        description: "Identificador do pedido do ChatCode"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rodar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Rodar o código
+        env:
+          LINGUAGEM: ${{ inputs.linguagem }}
+          CODIGO: ${{ inputs.codigo }}
+        run: |
+          mkdir -p /tmp/rodar && cd /tmp/rodar
+          case "$LINGUAGEM" in
+            python) printf '%s\n' "$CODIGO" > main.py; CMD="python3 main.py" ;;
+            node|javascript) printf '%s\n' "$CODIGO" > main.js; CMD="node main.js" ;;
+            bash|shell) printf '%s\n' "$CODIGO" > main.sh; CMD="bash main.sh" ;;
+            kotlin) printf '%s\n' "$CODIGO" > main.kts; CMD="kotlinc -script main.kts" ;;
+            java) printf '%s\n' "$CODIGO" > Main.java; CMD="java Main.java" ;;
+            *) echo "Linguagem não suportada: $LINGUAGEM"; exit 2 ;;
+          esac
+          echo "===INICIO==="
+          set +e
+          timeout 120 $CMD 2>&1
+          code=$?
+          echo "===FIM==="
+          echo "===CODIGO=$code==="
+          exit 0

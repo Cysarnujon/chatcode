@@ -563,6 +563,92 @@ class GithubClient(
             .put("dica", "Veja o resultado depois com github_ver_execucao.").toString()
     }
 
+    // ---------- Rodar código no Actions ----------
+
+    /**
+     * Roda um trecho de código no GitHub Actions do repositório e devolve a saída.
+     * Se o repositório ainda não tiver o workflow do ChatCode, adiciona antes (a pessoa aprovou).
+     */
+    fun runCode(args: JSONObject, sleep: (Long) -> Unit = { Thread.sleep(it) }, maxWaitMs: Long = 300_000): String {
+        val repo = resolveRepo(args) ?: return err("Diga em 'repositorio' onde rodar (dono/nome). O código roda no GitHub Actions desse repositório.")
+        val lang = CodeRunner.normalizeLanguage(args.optString("linguagem").ifBlank { "python" })
+            ?: return err("Linguagem não suportada: \"${args.optString("linguagem")}\". Use ${CodeRunner.LANGUAGES.joinToString(", ")}.")
+        val code = args.optString("codigo")
+        if (code.isBlank()) return err("Mande o código em 'codigo'.")
+        if (code.length > CodeRunner.MAX_CODE) return err("O código tem ${code.length} caracteres; o limite para rodar é ${CodeRunner.MAX_CODE}. Rode um trecho menor.")
+        val (branch, e1) = branchOrDefault(repo, "")
+        if (branch == null) return e1!!
+
+        // 1. Garante o workflow no repositório.
+        var installed = false
+        val (cw, bw) = request("/repos/$repo/contents/${CodeRunner.WORKFLOW_PATH}?ref=${q(branch)}")
+        if (cw == 404) {
+            val body = JSONObject().put("message", "Adiciona o executor de código do ChatCode")
+                .put("content", Base64.getEncoder().encodeToString(CodeRunner.WORKFLOW_YAML.toByteArray(Charsets.UTF_8))).put("branch", branch)
+            val (cp, bp) = request("/repos/$repo/contents/${CodeRunner.WORKFLOW_PATH}", "PUT", body)
+            if (cp == 403 || cp == 404) return err("Não consegui adicionar o arquivo ${CodeRunner.WORKFLOW_PATH} ($cp). O token precisa da permissão Workflows com leitura e escrita. ${LlmClient.shortDetail(bp)}")
+            if (cp != 201 && cp != 200) return failure(cp, bp)
+            installed = true
+        } else if (cw != 200) return failure(cw, bw)
+
+        // 2. Dispara (logo depois de criar o arquivo, o GitHub pode demorar uns segundos para aceitar).
+        val ticket = java.util.UUID.randomUUID().toString().take(8)
+        val dispatch = JSONObject().put("ref", branch).put("inputs", JSONObject().put("linguagem", lang).put("codigo", code).put("pedido", ticket))
+        var tries = 0
+        while (true) {
+            val (cd, bd) = request("/repos/$repo/actions/workflows/${CodeRunner.WORKFLOW_FILE}/dispatches", "POST", dispatch)
+            if (cd == 204) break
+            if ((cd == 404 || cd == 422) && tries < 5) { tries++; sleep(3000); continue }
+            if (cd == 403) return err("O token não pode rodar o Actions (403). Ele precisa da permissão Actions com leitura e escrita. ${LlmClient.shortDetail(bd)}")
+            return failure(cd, bd)
+        }
+
+        // 3. Acha a execução e espera terminar.
+        val started = System.currentTimeMillis()
+        var runId: Long? = null
+        var link = ""
+        var waited = 0L
+        while (waited < maxWaitMs) {
+            if (runId == null) {
+                val (cl, bl) = request("/repos/$repo/actions/workflows/${CodeRunner.WORKFLOW_FILE}/runs?event=workflow_dispatch&per_page=10")
+                if (cl == 200) {
+                    val arr = JSONObject(bl).optJSONArray("workflow_runs") ?: JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val r = arr.getJSONObject(i)
+                        if (r.optString("display_title").endsWith(ticket)) { runId = r.optLong("id"); link = r.optString("html_url"); break }
+                    }
+                }
+            }
+            val id = runId
+            if (id != null) {
+                val (cr, br) = request("/repos/$repo/actions/runs/$id")
+                if (cr == 200 && JSONObject(br).optString("status") == "completed") {
+                    return finishRun(repo, id, link, lang, installed, (System.currentTimeMillis() - started) / 1000)
+                }
+            }
+            sleep(3000); waited += 3000
+        }
+        return JSONObject().put("situacao", "ainda rodando").put("repositorio", repo).put("execucao", runId ?: JSONObject.NULL).put("link", link)
+            .put("dica", "Demorou mais que ${maxWaitMs / 60000} minutos. Veja o resultado depois com github_ver_execucao.").toString()
+    }
+
+    private fun finishRun(repo: String, id: Long, link: String, lang: String, installed: Boolean, seconds: Long): String {
+        val (cj, bj) = request("/repos/$repo/actions/runs/$id/jobs")
+        if (cj != 200) return failure(cj, bj)
+        val job = JSONObject(bj).optJSONArray("jobs")?.optJSONObject(0) ?: return err("A execução $id não tem etapas.")
+        val (cl, bl) = request("/repos/$repo/actions/jobs/${job.optLong("id")}/logs")
+        if (cl != 200) return err("O código rodou, mas não consegui ler o log ($cl). Veja em $link")
+        val out = JSONObject().put("repositorio", repo).put("linguagem", lang).put("execucao", id).put("link", link).put("segundos", seconds)
+        if (installed) out.put("aviso", "Adicionei o arquivo ${CodeRunner.WORKFLOW_PATH} no repositório para poder rodar código.")
+        val parsed = CodeRunner.parseLog(bl)
+        if (parsed == null) {
+            return out.put("situacao", "não rodou").put("erro_no_log", errorExcerpt(bl, 4000)).toString()
+        }
+        val exit = parsed.exitCode
+        return out.put("situacao", when (exit) { 0 -> "terminou sem erro"; 124 -> "passou de 2 minutos e foi parado"; null -> "terminou"; else -> "terminou com erro" })
+            .put("codigo_de_saida", exit ?: JSONObject.NULL).put("saida", parsed.text.ifBlank { "(sem saída)" }).toString()
+    }
+
     private fun parseFiles(args: JSONObject): JSONArray? =
         args.optJSONArray("arquivos") ?: args.optString("arquivos").takeIf { it.isNotBlank() }?.let { runCatching { JSONArray(it) }.getOrNull() }
 

@@ -205,5 +205,22 @@ class GithubNaConversaTest {
         assertTool("ferramenta:github_ver_execucao:ok", sent)
         assertTrue("faltou o erro do log: ${sent.takeLast(2000)}", sent.contains("\"situacao\":\"falhou\"") && sent.contains("erro_no_log"))
     }
+
+    @Test fun agenteRodaCodigoNoActionsDepoisDoSim() {
+        server.enqueue(sse(toolCall(0, "c1", "github_rodar_codigo", JSONObject().put("linguagem", "python").put("codigo", "print(6 * 7)"))))
+        server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Deu 42."))))))
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Rode print(6 * 7)")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 60_000)
+        assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("print(6 * 7)", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        rule.onNode(androidx.compose.ui.test.hasText("Permitir")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 360_000)
+
+        val sent = sentToModel()
+        assertTool("ferramenta:github_rodar_codigo:ok", sent)
+        assertTrue("faltou a saída: ${sent.takeLast(1500)}", sent.contains("\"saida\":\"42\""))
+    }
 }
 
