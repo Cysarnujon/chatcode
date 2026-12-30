@@ -24,6 +24,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK)
         )
         super.onCreate(savedInstanceState)
+        // Abrindo o app de novo sem nada rodando nem resposta nova: começa do zero, como antes.
+        if (savedInstanceState == null && !app.keepConversation) app.viewModelStore.clear()
         val shared = intent?.takeIf { it.action == Intent.ACTION_SEND }?.getStringExtra(Intent.EXTRA_TEXT)
         setContent {
             ChatCodeTheme {
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         app.visibleScreens++
+        app.keepConversation = vm.sending
         AgentService.clearAlert(this)
     }
 
@@ -43,9 +46,4 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    override fun onDestroy() {
-        // Fechou o app sem nada rodando: começa do zero na próxima vez, como antes.
-        if (isFinishing && !isChangingConfigurations && !vm.sending) app.viewModelStore.clear()
-        super.onDestroy()
-    }
 }

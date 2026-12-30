@@ -11,6 +11,12 @@ import androidx.lifecycle.ViewModelStoreOwner
 class ChatCodeApp : Application(), ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
 
+    /**
+     * Guardar a conversa aberta para a próxima tela: enquanto o agente trabalha, ou quando ele terminou com o app fora da tela
+     * e você ainda não viu. Fora isso, abrir o app começa do jeito de sempre.
+     */
+    @Volatile var keepConversation = false
+
     /** Quantas telas do app estão à vista agora. */
     @Volatile var visibleScreens = 0
     val isVisible get() = visibleScreens > 0

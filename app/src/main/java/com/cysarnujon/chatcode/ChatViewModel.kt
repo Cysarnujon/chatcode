@@ -340,6 +340,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             notice = "Escolha um modelo no seletor de baixo."; return
         }
         com.cysarnujon.chatcode.data.AgentService.start(appRef, "${agent.name} pensando…")
+        appRef.keepConversation = true
         job = viewModelScope.launch {
             sending = true
             liveAgentId = agent.id
@@ -415,6 +416,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 sending = false
                 live = null
                 com.cysarnujon.chatcode.data.AgentService.stop(appRef)
+                appRef.keepConversation = !appRef.isVisible
             }
             if (!appRef.isVisible) {
                 val last = conversations.firstOrNull { it.id == convId }?.messages?.lastOrNull()
