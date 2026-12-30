@@ -177,3 +177,14 @@ class AgenteDeCodigoTest {
         assertEquals(ToolPolicy.PERGUNTAR, ToolNames.effectivePolicy("github_editar_varios", mapOf(ToolNames.GITHUB_MUDAR to ToolPolicy.LIBERADA)))
     }
 }
+
+class CaminhosLegiveisTest {
+    @Test fun barraEscapadaVoltaAoNormalSemMudarOSentido() {
+        val android = "{\"arquivos\":[\"app\\/src\\/Main.kt\"],\"regex\":\"a\\\\\\/b\"}"
+        val fixed = com.cysarnujon.chatcode.core.readablePaths(android)
+        assertTrue(fixed, fixed.contains("app/src/Main.kt"))
+        val a = JSONObject(android); val b = JSONObject(fixed)
+        assertEquals(a.getJSONArray("arquivos").getString(0), b.getJSONArray("arquivos").getString(0))
+        assertEquals(a.getString("regex"), b.getString("regex"))
+    }
+}

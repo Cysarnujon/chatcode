@@ -205,7 +205,7 @@ class AgentRunner(private val client: LlmClient) {
                             throw e
                         } catch (e: Exception) {
                             JSONObject().put("erro", describeError(e)).toString()
-                        }
+                        }.let(::readablePaths)
                         val isError = runCatching { JSONObject(out).has("erro") }.getOrDefault(false)
                         output = if (isError) withHint(out) else out
                         if (isError) failed[callKey] = runCatching { JSONObject(out).optString("erro") }.getOrDefault(out)
@@ -293,3 +293,10 @@ class AgentRunner(private val client: LlmClient) {
         }
     }
 }
+
+/**
+ * O org.json do Android escreve "/" como "\\/". Para o modelo ler caminhos e links do jeito
+ * normal, troca de volta (em JSON as duas formas valem o mesmo).
+ */
+internal fun readablePaths(json: String): String = json.replace("\\/", "/")
+
