@@ -19,8 +19,10 @@ import org.junit.runner.RunWith
 class InstaladorTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
 
-    private fun shell(cmd: String) {
-        inst.uiAutomation.executeShellCommand(cmd).close()
+    /** Roda o comando e espera ele terminar (lendo a saída até o fim). */
+    private fun shell(cmd: String): String {
+        val pfd = inst.uiAutomation.executeShellCommand(cmd)
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
     }
 
     @After fun fecharConfirmacao() {
@@ -30,8 +32,13 @@ class InstaladorTest {
     @Test fun instalaPeloInstaladorDoSistema() {
         val ctx = inst.targetContext
         // Como no celular depois de permitir "instalar apps desconhecidos" para o ChatCode.
-        shell("appops set ${ctx.packageName} REQUEST_INSTALL_PACKAGES allow")
-        Thread.sleep(500)
+        // O emulador às vezes demora para aplicar a permissão: tenta por até 15 s.
+        val deadline = System.currentTimeMillis() + 15_000
+        while (!ctx.packageManager.canRequestPackageInstalls() && System.currentTimeMillis() < deadline) {
+            shell("appops set ${ctx.packageName} REQUEST_INSTALL_PACKAGES allow")
+            shell("appops set --user 0 ${ctx.packageName} REQUEST_INSTALL_PACKAGES allow")
+            Thread.sleep(1000)
+        }
         assertTrue("sem permissão de instalar", ctx.packageManager.canRequestPackageInstalls())
 
         val apk = File(ctx.cacheDir, "atualizacoes").apply { mkdirs() }.let { File(it, "teste.apk") }
