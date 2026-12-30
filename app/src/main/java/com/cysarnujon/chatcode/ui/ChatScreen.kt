@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -753,7 +754,7 @@ private fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChipShell(modifier: Modifier, filled: Boolean, tag: String, label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun ChipShell(modifier: Modifier, filled: Boolean, tag: String, label: String, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier.clip(RoundedCornerShape(999.dp))
             .background(if (filled) Color.White else Palette.SurfaceHigh)
