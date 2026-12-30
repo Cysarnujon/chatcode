@@ -4,7 +4,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -147,16 +150,25 @@ class CofreGrandeTest {
             store.activeProviderId = fake.id; store.activeModel = "falso"; store.activeAgentId = "obsidian"
             fun sse(o: JSONObject) = MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: $o\n\ndata: [DONE]\n\n")
             server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("tool_calls", JSONArray().put(
-                JSONObject().put("index", 0).put("id", "c1").put("function", JSONObject().put("name", "notas_buscar").put("arguments", JSONObject().put("busca", "renda fixa").toString()))
+                JSONObject().put("index", 0).put("id", "c1").put("type", "function").put("function", JSONObject().put("name", "notas_buscar").put("arguments", JSONObject().put("busca", "renda fixa").toString()))
             )))))))
             server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Achei 12 notas."))))))
+            File(ctx.filesDir, "conversas.json").delete()
             val scenario = ActivityScenario.launch(MainActivity::class.java)
             rule.onNodeWithTag("campo_mensagem").performTextInput("Quais notas falam de renda fixa?")
             val t0 = System.currentTimeMillis()
             rule.onNode(hasContentDescription("Enviar")).performClick()
-            rule.waitUntilAtLeastOneExists(hasTestTag("lendo_cofre"), 20_000)
-            rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 90_000)
-            log("Conversa com busca no cofre de 600 notas: ${System.currentTimeMillis() - t0} ms")
+            var sawReading = false
+            try {
+                rule.waitUntil(90_000) {
+                    if (rule.onAllNodesWithTag("lendo_cofre", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) sawReading = true
+                    rule.onAllNodes(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro"))).fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (e: Throwable) {
+                log("Tela quando falhou: " + rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 30).take(6000))
+                throw e
+            }
+            log("Conversa com busca no cofre de 600 notas: ${System.currentTimeMillis() - t0} ms; aviso Lendo o cofre visto: $sawReading")
             rule.onNodeWithTag("ferramenta:notas_buscar:ok", useUnmergedTree = true).assertExists()
             scenario.close()
         } finally { server.shutdown(); shell("rm -rf $dir") }

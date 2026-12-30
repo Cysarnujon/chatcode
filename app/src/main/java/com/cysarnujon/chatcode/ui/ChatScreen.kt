@@ -627,7 +627,7 @@ private fun PlanBox(steps: List<Pair<String, Boolean>>) {
 }
 
 @Composable
-private fun ToolRow(r: ToolRecord, progress: String? = null) {
+internal fun ToolRow(r: ToolRecord, progress: String? = null) {
     var open by remember { mutableStateOf(false) }
     val (icon, color) = when (r.status) {
         "ok" -> "✓" to Palette.Success
