@@ -131,8 +131,10 @@ class GithubNaConversaTest {
         rule.onNodeWithTag("ferramenta:github_editar_varios:recusada", useUnmergedTree = true).assertExists()
 
         server.takeRequest()
-        val second = server.takeRequest().body.readUtf8()
-        assertTrue("faltou a árvore: ${second.take(800)}", second.contains("core/GithubClient.kt"))
+        // O org.json do Android escreve "/" como "\/"; lê as mensagens decodificadas.
+        val msgs = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("messages")
+        val second = (0 until msgs.length()).joinToString("\n") { msgs.getJSONObject(it).optString("content") }
+        assertTrue("faltou a árvore: ${second.takeLast(1500)}", second.contains("core/GithubClient.kt"))
         assertTrue("faltou a busca: ${second.take(800)}", second.contains("fun normalizeRepo"))
     }
 }
