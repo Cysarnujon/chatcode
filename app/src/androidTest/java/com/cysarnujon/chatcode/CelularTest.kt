@@ -98,7 +98,7 @@ class CelularTest {
         srv.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("tool_calls", JSONArray().put(
             JSONObject().put("index", 0).put("id", "c1").put("function", JSONObject().put("name", "lembrete_criar")
                 .put("arguments", JSONObject().put("texto", "Ligar para o banco").put("quando", "${tomorrow}T09:00").toString()))
-        ))))))))
+        )))))))
         srv.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "Lembrete marcado."))))))
 
         scenario = ActivityScenario.launch(MainActivity::class.java)
