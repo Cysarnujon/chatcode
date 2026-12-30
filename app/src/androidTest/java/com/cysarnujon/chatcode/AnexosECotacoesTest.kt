@@ -85,7 +85,7 @@ class AnexosECotacoesTest {
         server.enqueue(answer("Sua meta é juntar 20 mil reais."))
 
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario!!.onActivity { ViewModelProvider(it)[ChatViewModel::class.java].attachFile(uri) }
+        scenario!!.onActivity { ViewModelProvider(it.application as ChatCodeApp, ViewModelProvider.AndroidViewModelFactory.getInstance(it.application))[ChatViewModel::class.java].attachFile(uri) }
         rule.waitUntilAtLeastOneExists(hasTestTag("anexo_pendente"), 20_000)
         rule.onNodeWithTag("campo_mensagem").performTextInput("Qual é a meta do relatório?")
         rule.onNode(hasContentDescription("Enviar")).performClick()
