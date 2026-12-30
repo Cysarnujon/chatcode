@@ -72,7 +72,8 @@ class YoutubeTest {
                 val p = request.path.orEmpty()
                 return when {
                     p.startsWith("/youtubei/v1/player") -> { lastPlayerBody = request.body.readUtf8(); MockResponse().setBody(player.toString()) }
-                    p.startsWith("/api/timedtext") -> MockResponse().setBody(captions)
+                    p.startsWith("/api/timedtext") -> MockResponse().setBody(if (p.contains("fmt=srv3")) "" else captions)
+                    p.startsWith("/watch") -> MockResponse().setBody("<html>sem player</html>")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -105,13 +106,36 @@ class YoutubeTest {
         assertTrue(JSONObject(lastPlayerBody).getString("videoId") == "dQw4w9WgXcQ")
     }
 
+    @Test fun quandoUmAppNaoTemLegendaTentaOProximo() {
+        var calls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.path.orEmpty()
+                if (p.startsWith("/youtubei/v1/player")) {
+                    calls++
+                    val client = JSONObject(request.body.readUtf8()).getJSONObject("context").getJSONObject("client").getString("clientName")
+                    val withTracks = client == "IOS"
+                    return MockResponse().setBody(JSONObject().put("playabilityStatus", JSONObject().put("status", "OK")).apply {
+                        if (withTracks) put("captions", JSONObject().put("playerCaptionsTracklistRenderer", JSONObject().put("captionTracks", JSONArray().put(track("en", true)))))
+                    }.toString())
+                }
+                if (p.startsWith("/api/timedtext") && p.contains("fmt=json3")) return MockResponse().setBody(
+                    JSONObject().put("events", JSONArray().put(JSONObject().put("tStartMs", 0).put("segs", JSONArray().put(JSONObject().put("utf8", "hello"))))).toString())
+                return MockResponse().setBody("")
+            }
+        }
+        val o = JSONObject(yt().transcript(JSONObject().put("video", "dQw4w9WgXcQ")))
+        assertEquals(o.toString(), "IOS", o.getString("lido_por")); assertEquals("[00:00] hello", o.getString("transcricao")); assertEquals(2, calls)
+    }
+
     @Test fun formatoNovoDeLegendaTambem() {
         assertEquals(listOf(1.2 to "Bom dia", 65.0 to "tchau"), YoutubeTranscript.parseCaptions("<timedtext><body><p t=\"1200\" d=\"500\"><s>Bom</s><s> dia</s></p><p t=\"65000\">tchau</p></body></timedtext>"))
     }
 
     @Test fun semLegendaOuBloqueadoExplica() {
         player = JSONObject().put("playabilityStatus", JSONObject().put("status", "OK")).put("videoDetails", JSONObject().put("title", "x"))
-        assertTrue(JSONObject(yt().transcript(JSONObject().put("video", "dQw4w9WgXcQ"))).getString("erro").contains("não tem legendas"))
+        val none = JSONObject(yt().transcript(JSONObject().put("video", "dQw4w9WgXcQ"))).getString("erro")
+        assertTrue(none, none.contains("pode não ter legendas") && none.contains("ANDROID: sem legendas") && none.contains("WEB: sem resposta"))
         player = JSONObject().put("playabilityStatus", JSONObject().put("status", "LOGIN_REQUIRED").put("reason", "Sign in to confirm you're not a bot"))
         assertTrue(JSONObject(yt().transcript(JSONObject().put("video", "dQw4w9WgXcQ"))).getString("erro").contains("não liberou"))
         assertTrue(JSONObject(yt().transcript(JSONObject().put("video", "abc"))).getString("erro").contains("Não reconheci"))

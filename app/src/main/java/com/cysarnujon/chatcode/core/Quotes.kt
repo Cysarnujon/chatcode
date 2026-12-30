@@ -20,9 +20,30 @@ class Quotes(
     private val agent = "Mozilla/5.0 (Linux; Android 14) ChatCode"
 
     private fun get(url: String): Pair<Int, String> = runCatching {
-        http.newCall(Request.Builder().url(url).header("User-Agent", agent).header("Accept", "application/json").build())
+        http.newCall(Request.Builder().url(url).header("User-Agent", agent).header("Accept", "application/json")
+            .header("Cache-Control", "no-cache").header("Pragma", "no-cache").build())
             .execute().use { it.code to (it.body?.string().orEmpty()) }
     }.getOrElse { 0 to (it.message ?: it.javaClass.simpleName) }
+
+    /** A API do Banco Central às vezes falha (304, 5xx ou página de erro): tenta de novo e, por fim, pelo período de datas. */
+    private fun series(code: Int, last: Int, sleep: (Long) -> Unit): Pair<Int, String> {
+        var res = 0 to ""
+        for (attempt in 0 until 3) {
+            res = get("$bcb/dados/serie/bcdata.sgs.$code/dados/ultimos/$last?formato=json")
+            if (res.first == 200 && res.second.trimStart().startsWith("[")) return res
+            sleep(700L * (attempt + 1))
+        }
+        val fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val from = today().minusDays(if (last > 3) 800 else 400).format(fmt)
+        val r = get("$bcb/dados/serie/bcdata.sgs.$code/dados?formato=json&dataInicial=$from&dataFinal=${today().format(fmt)}")
+        if (r.first == 200 && r.second.trimStart().startsWith("[")) {
+            val arr = JSONArray(r.second)
+            return 200 to JSONArray((maxOf(0, arr.length() - last) until arr.length()).map { arr.get(it) }).toString()
+        }
+        return res
+    }
+
+    var retrySleep: (Long) -> Unit = { Thread.sleep(it) }
 
     companion object {
         const val AVISO = "Dados só para informação, não são recomendação de investimento."
@@ -120,7 +141,7 @@ class Quotes(
         for (a in asked.take(8)) {
             val key = seriesKey(a) ?: run { unknown += a; null } ?: continue
             val (code, name, unit) = SERIES.getValue(key)
-            val (c, b) = get("$bcb/dados/serie/bcdata.sgs.$code/dados/ultimos/$last?formato=json")
+            val (c, b) = series(code, last, retrySleep)
             if (c != 200) { out.put(JSONObject().put("indicador", name).put("erro", "O Banco Central não respondeu (${if (c == 0) b else c}).")); continue }
             val arr = runCatching { JSONArray(b) }.getOrNull() ?: JSONArray()
             out.put(JSONObject().put("indicador", name).put("unidade", unit).put("valores", JSONArray((0 until arr.length()).map {

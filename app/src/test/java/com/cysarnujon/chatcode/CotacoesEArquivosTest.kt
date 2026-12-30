@@ -25,6 +25,7 @@ import org.junit.Test
 class CotacoesTest {
     private lateinit var server: MockWebServer
     var awesomeDown = false
+    var bcbFlaky = 0
     val paths = mutableListOf<String>()
 
     @Before fun setUp() {
@@ -39,6 +40,9 @@ class CotacoesTest {
                         .put("BTCBRL", JSONObject().put("name", "Bitcoin/Real Brasileiro").put("bid", "550000").put("ask", "551000").put("pctChange", "1.2")))
                     p.contains("CotacaoMoedaDia") && p.contains("12-30-2026") -> ok(JSONObject().put("value", JSONArray()))
                     p.contains("CotacaoMoedaDia") -> ok(JSONObject().put("value", JSONArray().put(JSONObject().put("cotacaoCompra", 6.0).put("cotacaoVenda", 6.01).put("dataHoraCotacao", "2026-12-29 13:00"))))
+                    p.startsWith("/dados/serie/bcdata.sgs.432/dados/ultimos") && bcbFlaky > 0 -> { bcbFlaky--; MockResponse().setResponseCode(304) }
+                    p.startsWith("/dados/serie/bcdata.sgs.189/dados/ultimos") -> MockResponse().setResponseCode(500)
+                    p.startsWith("/dados/serie/bcdata.sgs.189/dados?") -> ok(JSONArray().put(JSONObject().put("data", "01/10/2026").put("valor", "0.1")).put(JSONObject().put("data", "01/11/2026").put("valor", "0.3")))
                     p.startsWith("/dados/serie/bcdata.sgs.432/") -> ok(JSONArray().put(JSONObject().put("data", "30/12/2026").put("valor", "15.00")))
                     p.startsWith("/dados/serie/bcdata.sgs.13522/") -> ok(JSONArray().put(JSONObject().put("data", "01/11/2026").put("valor", "4.42")).put(JSONObject().put("data", "01/12/2026").put("valor", "4.30")))
                     p.startsWith("/v8/finance/chart/PETR4.SA") -> ok(JSONObject().put("chart", JSONObject().put("result", JSONArray().put(JSONObject().put("meta",
@@ -51,7 +55,16 @@ class CotacoesTest {
         server.start()
     }
     @After fun tearDown() { server.shutdown() }
-    private fun q(): Quotes { val u = server.url("").toString().trimEnd('/'); return Quotes(awesome = u, bcb = u, olinda = u, yahoo = u, today = { LocalDate.of(2026, 12, 30) }) }
+    private fun q(): Quotes { val u = server.url("").toString().trimEnd('/'); return Quotes(awesome = u, bcb = u, olinda = u, yahoo = u, today = { LocalDate.of(2026, 12, 30) }).also { it.retrySleep = {} } }
+
+    @Test fun bancoCentralInstavelTentaDeNovoEPeloPeriodo() {
+        bcbFlaky = 2
+        val selic = JSONObject(q().indicators(JSONObject().put("indicadores", "selic"))).getJSONArray("indicadores").getJSONObject(0)
+        assertEquals(selic.toString(), 15.0, selic.getJSONArray("valores").getJSONObject(0).getDouble("valor"), 0.0)
+        val igpm = JSONObject(q().indicators(JSONObject().put("indicadores", "igpm"))).getJSONArray("indicadores").getJSONObject(0)
+        assertEquals(igpm.toString(), 0.3, igpm.getJSONArray("valores").getJSONObject(0).getDouble("valor"), 0.0)
+        assertTrue(paths.any { it.contains("dataInicial=") })
+    }
 
     @Test fun moedasEmReaisComNomesComuns() {
         val o = JSONObject(q().currencies(JSONObject().put("moedas", "dólar, bitcoin")))

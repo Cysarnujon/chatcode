@@ -128,48 +128,97 @@ class YoutubeTranscript(
         }
     }
 
+    private class Client(val name: String, val ua: String, val client: JSONObject, val extra: JSONObject? = null)
+
+    private val clients = listOf(
+        Client("ANDROID", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+            JSONObject().put("clientName", "ANDROID").put("clientVersion", "20.10.38").put("androidSdkVersion", 34)),
+        Client("IOS", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            JSONObject().put("clientName", "IOS").put("clientVersion", "20.10.4").put("deviceMake", "Apple").put("deviceModel", "iPhone16,2")
+                .put("osName", "iPhone").put("osVersion", "18.3.2.22D82")),
+        Client("TV", "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+            JSONObject().put("clientName", "TVHTML5_SIMPLY_EMBEDDED_PLAYER").put("clientVersion", "2.0"),
+            JSONObject().put("thirdParty", JSONObject().put("embedUrl", "https://www.youtube.com/")))
+    )
+
+    private fun call(url: String, ua: String, body: JSONObject? = null): Pair<Int, String> = runCatching {
+        val b = Request.Builder().url(url).header("User-Agent", ua).header("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
+            .header("Cookie", "CONSENT=YES+1; SOCS=CAI")
+        if (body != null) b.post(body.toString().toRequestBody("application/json".toMediaType()))
+        http.newCall(b.build()).execute().use { it.code to (it.body?.string().orEmpty()) }
+    }.getOrElse { 0 to (it.message ?: it.javaClass.simpleName) }
+
+    /** A resposta do player: pelos apps (Android, iPhone, TV) e, por último, pela página do vídeo. */
+    private fun players(id: String): Sequence<Pair<String, JSONObject?>> = sequence {
+        for (c in clients) {
+            val body = JSONObject().put("videoId", id).put("context", JSONObject().put("client", JSONObject(c.client.toString()).put("hl", "pt").put("gl", "BR"))
+                .apply { c.extra?.let { e -> e.keys().forEach { k -> put(k, e.get(k)) } } })
+            val (code, text) = call("$base/youtubei/v1/player?prettyPrint=false", c.ua, body)
+            yield(c.name to if (code == 200) runCatching { JSONObject(text) }.getOrNull() else null)
+        }
+        val (code, html) = call("$base/watch?v=$id&hl=pt", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+        val json = if (code == 200) Regex("ytInitialPlayerResponse\\s*=\\s*(\\{.+?\\})\\s*;\\s*(?:var |</script>)", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1) else null
+        yield("WEB" to json?.let { runCatching { JSONObject(it) }.getOrNull() })
+    }
+
+    /** Lê a legenda no formato json3 (eventos com segmentos). */
+    private fun parseJson3(text: String): List<Pair<Double, String>> = runCatching {
+        val ev = JSONObject(text).optJSONArray("events") ?: return@runCatching emptyList()
+        (0 until ev.length()).mapNotNull { i ->
+            val e = ev.getJSONObject(i); val segs = e.optJSONArray("segs") ?: return@mapNotNull null
+            val t = (0 until segs.length()).joinToString("") { segs.getJSONObject(it).optString("utf8") }.replace('\n', ' ').trim()
+            if (t.isBlank()) null else e.optLong("tStartMs") / 1000.0 to t
+        }
+    }.getOrDefault(emptyList())
+
     fun transcript(args: JSONObject): String {
         val raw = args.optString("video").ifBlank { args.optString("link") }
         val id = videoId(raw) ?: return err("Não reconheci o vídeo. Mande o link do YouTube (youtube.com/watch?v=… ou youtu.be/…).")
         val wanted = args.optString("idioma").ifBlank { "pt" }.lowercase()
-        val body = JSONObject().put("videoId", id).put("context", JSONObject().put("client", JSONObject()
-            .put("clientName", "ANDROID").put("clientVersion", "20.10.38").put("androidSdkVersion", 34).put("hl", "pt").put("gl", "BR")))
-        val (c, b) = runCatching {
-            http.newCall(Request.Builder().url("$base/youtubei/v1/player?prettyPrint=false")
-                .header("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip")
-                .post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute().use { it.code to (it.body?.string().orEmpty()) }
-        }.getOrElse { 0 to (it.message ?: it.javaClass.simpleName) }
-        if (c != 200) return err("O YouTube não respondeu (${if (c == 0) b else c}). Tente de novo em instantes.")
-        val o = JSONObject(b)
-        val status = o.optJSONObject("playabilityStatus")
-        val details = o.optJSONObject("videoDetails")
-        if (status != null && status.optString("status") != "OK" && details == null) {
-            val reason = status.optString("reason").ifBlank { status.optString("status") }
-            return err("O YouTube não liberou esse vídeo: $reason")
+        val tried = mutableListOf<String>()
+        var blockedReason = ""
+        var details: JSONObject? = null
+        var noCaptions = 0
+        for ((client, o) in players(id)) {
+            if (o == null) { tried += "$client: sem resposta"; continue }
+            val status = o.optJSONObject("playabilityStatus")
+            o.optJSONObject("videoDetails")?.let { if (details == null) details = it }
+            val tracks = o.optJSONObject("captions")?.optJSONObject("playerCaptionsTracklistRenderer")?.optJSONArray("captionTracks")
+            if (tracks == null || tracks.length() == 0) {
+                val st = status?.optString("status").orEmpty()
+                if (st != "OK" && st.isNotBlank()) { blockedReason = status?.optString("reason").orEmpty().ifBlank { st }; tried += "$client: $st" }
+                else { noCaptions++; tried += "$client: sem legendas" }
+                continue
+            }
+            val list = (0 until tracks.length()).map { tracks.getJSONObject(it) }
+            fun lang(t: JSONObject) = t.optString("languageCode").lowercase()
+            fun auto(t: JSONObject) = t.optString("kind") == "asr"
+            val track = list.sortedBy { auto(it) }.let { l ->
+                l.firstOrNull { lang(it) == wanted } ?: l.firstOrNull { lang(it).startsWith(wanted.substringBefore('-')) }
+                    ?: l.firstOrNull { lang(it).startsWith("pt") } ?: l.firstOrNull { lang(it).startsWith("en") } ?: l.first()
+            }
+            val baseUrl = track.optString("baseUrl").let { if (it.startsWith("http")) it else base + it }
+            var lines: List<Pair<Double, String>> = emptyList()
+            for (url in listOf(baseUrl, baseUrl.replace(Regex("&fmt=[^&]*"), ""), baseUrl.replace(Regex("&fmt=[^&]*"), "") + "&fmt=json3")) {
+                val (cc, body) = call(url, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+                if (cc != 200 || body.isBlank()) continue
+                lines = if (body.trimStart().startsWith("{")) parseJson3(body) else parseCaptions(body)
+                if (lines.isNotEmpty()) break
+            }
+            if (lines.isEmpty()) { tried += "$client: legenda veio vazia"; continue }
+            val text = group(lines)
+            val d = details
+            val trackName = track.optJSONObject("name")?.let { n -> n.optString("simpleText").ifBlank { n.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty() } }.orEmpty()
+            return JSONObject().put("video", id).put("titulo", d?.optString("title").orEmpty()).put("canal", d?.optString("author").orEmpty())
+                .put("duracao", d?.optString("lengthSeconds")?.toDoubleOrNull()?.let { clock(it) } ?: "")
+                .put("idioma", trackName.ifBlank { lang(track) }).put("legenda_automatica", auto(track))
+                .put("outros_idiomas", JSONArray(list.map { lang(it) }.distinct())).put("lido_por", client)
+                .put("transcricao", if (text.length > MAX_CHARS) text.take(MAX_CHARS) + "\n[…transcrição cortada…]" else text).toString()
         }
-        val tracks = o.optJSONObject("captions")?.optJSONObject("playerCaptionsTracklistRenderer")?.optJSONArray("captionTracks")
-        if (tracks == null || tracks.length() == 0) return err("Esse vídeo não tem legendas, então não há transcrição para ler.")
-        val list = (0 until tracks.length()).map { tracks.getJSONObject(it) }
-        fun lang(t: JSONObject) = t.optString("languageCode").lowercase()
-        fun auto(t: JSONObject) = t.optString("kind") == "asr"
-        val track = list.sortedBy { auto(it) }.let { l ->
-            l.firstOrNull { lang(it) == wanted } ?: l.firstOrNull { lang(it).startsWith(wanted.substringBefore('-')) }
-                ?: l.firstOrNull { lang(it).startsWith("pt") } ?: l.firstOrNull { lang(it).startsWith("en") } ?: l.first()
+        val why = tried.joinToString("; ")
+        return when {
+            blockedReason.isNotBlank() && noCaptions == 0 -> err("O YouTube não liberou esse vídeo: $blockedReason ($why)")
+            else -> err("Não consegui a transcrição: o vídeo pode não ter legendas, ou o YouTube bloqueou a leitura agora. Tentativas: $why")
         }
-        val url = track.optString("baseUrl").replace(Regex("&fmt=[^&]*"), "")
-        val (cc, xml) = runCatching {
-            http.newCall(Request.Builder().url(if (url.startsWith("http")) url else base + url).header("User-Agent", "Mozilla/5.0").build())
-                .execute().use { it.code to (it.body?.string().orEmpty()) }
-        }.getOrElse { 0 to (it.message ?: "") }
-        if (cc != 200) return err("Não consegui baixar a legenda (${if (cc == 0) xml else cc}).")
-        val lines = parseCaptions(xml)
-        if (lines.isEmpty()) return err("O YouTube mandou a legenda vazia. Pode ser um bloqueio temporário; tente de novo mais tarde.")
-        val text = group(lines)
-        val trackName = track.optJSONObject("name")?.let { n -> n.optString("simpleText").ifBlank { n.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty() } }.orEmpty()
-        return JSONObject().put("video", id).put("titulo", details?.optString("title").orEmpty()).put("canal", details?.optString("author").orEmpty())
-            .put("duracao", details?.optString("lengthSeconds")?.toDoubleOrNull()?.let { clock(it) } ?: "")
-            .put("idioma", trackName.ifBlank { lang(track) }).put("legenda_automatica", auto(track))
-            .put("outros_idiomas", JSONArray(list.map { lang(it) }.distinct()))
-            .put("transcricao", if (text.length > MAX_CHARS) text.take(MAX_CHARS) + "\n[…transcrição cortada…]" else text).toString()
     }
 }
