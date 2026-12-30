@@ -1,9 +1,11 @@
 package com.cysarnujon.chatcode.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -82,5 +84,12 @@ private val colors = darkColorScheme(
 
 @Composable
 fun ChatCodeTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    MaterialTheme(colorScheme = colors, typography = typography) {
+        // Sem isto, textos e ícones sem cor própria saem pretos (cor padrão do Compose
+        // fora de um Surface) e somem no fundo preto.
+        CompositionLocalProvider(
+            LocalContentColor provides Palette.Text,
+            content = content
+        )
+    }
 }

@@ -131,7 +131,7 @@ private fun ProvidersPage(vm: ChatViewModel, onBack: () -> Unit, onEdit: (String
                 SectionCard(Modifier.testTag("provedor:${p.name}"), onClick = { onEdit(p.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium)
+                            Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, modifier = Modifier.testTag("nome_provedor:${p.name}"))
                             Text(p.baseUrl, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint, maxLines = 1)
                         }
                         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Palette.TextMuted)

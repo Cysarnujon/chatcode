@@ -3,6 +3,8 @@ package com.cysarnujon.chatcode
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -51,6 +53,34 @@ class AppUiTest {
         rule.waitForIdle()
     }
 
+
+    /** Confere que o elemento aparece claro no fundo preto (não sumiu por estar preto). */
+    private fun assertClaro(tag: String, minimo: Int = 20) {
+        val img = rule.onNodeWithTag(tag, useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        var claros = 0
+        for (x in 0 until img.width) for (y in 0 until img.height) {
+            val c = img.getPixel(x, y)
+            val lum = (0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) + 0.114 * android.graphics.Color.blue(c))
+            if (lum > 170) claros++
+        }
+        org.junit.Assert.assertTrue("\"$tag\" está escuro demais ($claros pontos claros)", claros >= minimo)
+    }
+
+    @Test
+    fun textosEIconesClarosNoFundoPreto() {
+        assertClaro("titulo_provedor")
+        assertClaro("abrir_menu")
+        assertClaro("botao_anexar")
+        assertClaro("botao_chamada")
+        assertClaro("botao_microfone")
+        assertClaro("boas_vindas")
+        rule.onNodeWithTag("abrir_menu").performClick()
+        rule.onNodeWithTag("menu_provedores").performClick()
+        assertClaro("titulo_pagina")
+        assertClaro("nome_provedor:Kilo (sem chave)")
+        assertClaro("nome_provedor:OVHcloud (sem chave)")
+    }
+
     @Test
     fun telaInicialIgualAoPrint() {
         rule.onNodeWithTag("boas_vindas").assertIsDisplayed()
@@ -88,6 +118,7 @@ class AppUiTest {
             hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), timeoutMillis = 150_000
         )
         rule.onNodeWithTag("resposta_assistente").assertExists()
+        assertClaro("nome_agente")
     }
 
     @Test

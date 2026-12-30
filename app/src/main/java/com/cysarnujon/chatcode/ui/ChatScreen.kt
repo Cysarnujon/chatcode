@@ -351,7 +351,7 @@ private fun TopBar(vm: ChatViewModel, onMenu: () -> Unit, onCall: () -> Unit) {
             )
         }
         IconButton(onClick = onCall) {
-            Icon(Icons.Filled.Call, contentDescription = "Chamada de voz", modifier = Modifier.size(28.dp))
+            Icon(Icons.Filled.Call, contentDescription = "Chamada de voz", tint = Palette.Text, modifier = Modifier.size(28.dp).testTag("botao_chamada"))
         }
     }
 }
@@ -475,7 +475,7 @@ private fun MessageHeader(agent: Agent?, model: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         AgentAvatar(agent, 22.dp)
         Spacer(Modifier.width(8.dp))
-        Text(agent?.name ?: "Assistente", style = MaterialTheme.typography.labelLarge)
+        Text(agent?.name ?: "Assistente", style = MaterialTheme.typography.labelLarge, color = Palette.Text, modifier = Modifier.testTag("nome_agente"))
         if (model.isNotBlank()) {
             Text(
                 "  ·  $model", style = MaterialTheme.typography.labelMedium, color = Palette.TextFaint,
@@ -704,7 +704,7 @@ private fun Composer(
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 60.dp)) {
             IconButton(onClick = onAttach) {
-                Icon(Icons.Filled.Add, contentDescription = "Anexar imagem", modifier = Modifier.size(30.dp))
+                Icon(Icons.Filled.Add, contentDescription = "Anexar imagem", tint = Palette.Text, modifier = Modifier.size(30.dp).testTag("botao_anexar"))
             }
             Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
                 if (input.isEmpty()) {
@@ -728,7 +728,7 @@ private fun Composer(
                 else -> IconButton(onClick = onMic) {
                     Icon(
                         Icons.Filled.Mic, contentDescription = if (listening) "Parar de ouvir" else "Ditar pelo microfone",
-                        tint = if (listening) Palette.Accent else Palette.Text, modifier = Modifier.size(30.dp)
+                        tint = if (listening) Palette.Accent else Palette.Text, modifier = Modifier.size(30.dp).testTag("botao_microfone")
                     )
                 }
             }
@@ -738,7 +738,7 @@ private fun Composer(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp)
         ) {
-            ModelChip(vm, Modifier.weight(1.25f), onManage = { onOpenPage(Page.Providers) })
+            ModelChip(vm, Modifier.weight(1.1f), onManage = { onOpenPage(Page.Providers) })
             AgentChip(vm, Modifier.weight(1f), onManage = { onOpenPage(Page.Agents) })
             BrainChip(vm.memory.size, onClick = { onOpenPage(Page.Brain) })
         }
@@ -760,7 +760,7 @@ private fun ChipShell(modifier: Modifier, filled: Boolean, tag: String, label: S
             .background(if (filled) Color.White else Palette.SurfaceHigh)
             .border(1.dp, if (filled) Color.White else Palette.Border, RoundedCornerShape(999.dp))
             .clickable(onClickLabel = label) { onClick() }
-            .padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp)
+            .padding(start = 10.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically
     ) { content() }
@@ -770,15 +770,17 @@ private fun ChipShell(modifier: Modifier, filled: Boolean, tag: String, label: S
 private fun ModelChip(vm: ChatViewModel, modifier: Modifier, onManage: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        ChipShell(Modifier.fillMaxWidth(), filled = vm.activeModel.isNotBlank(), tag = "seletor_modelo", label = "Escolher modelo", onClick = { open = true }) {
-            Icon(Icons.Filled.Memory, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
+        val filled = vm.activeModel.isNotBlank()
+        val fg = if (filled) Color.Black else Palette.Text
+        ChipShell(Modifier.fillMaxWidth(), filled = filled, tag = "seletor_modelo", label = "Escolher modelo", onClick = { open = true }) {
+            Icon(Icons.Filled.Memory, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                vm.activeModel.ifBlank { "Modelo" }, color = Color.Black,
+                vm.activeModel.ifBlank { "Modelo" }, color = fg,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
             )
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
         }
         DropdownMenu(
             expanded = open, onDismissRequest = { open = false },
@@ -815,8 +817,8 @@ private fun AgentChip(vm: ChatViewModel, modifier: Modifier, onManage: () -> Uni
     val agent = vm.activeAgent()
     Box(modifier) {
         ChipShell(Modifier.fillMaxWidth(), filled = true, tag = "seletor_agente", label = "Escolher agente", onClick = { open = true }) {
-            AgentAvatar(agent, 26.dp)
-            Spacer(Modifier.width(6.dp))
+            AgentAvatar(agent, 22.dp)
+            Spacer(Modifier.width(5.dp))
             Text(
                 agent.name, color = Color.Black, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
@@ -857,7 +859,7 @@ private fun BrainChip(memoryCount: Int, onClick: () -> Unit) {
         Modifier.clip(RoundedCornerShape(999.dp)).background(Palette.SurfaceHigh)
             .border(1.dp, Palette.Border, RoundedCornerShape(999.dp))
             .clickable(onClickLabel = "Abrir Cérebro") { onClick() }
-            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .padding(horizontal = 10.dp, vertical = 9.dp)
             .testTag("cerebro"),
         verticalAlignment = Alignment.CenterVertically
     ) {
