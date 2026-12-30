@@ -471,6 +471,98 @@ class GithubClient(
             .put("commit", JSONObject(b).optString("sha")).toString()
     }
 
+    // ---------- GitHub Actions ----------
+
+    private fun runState(status: String, conclusion: String): String = when {
+        status == "queued" || status == "waiting" || status == "pending" || status == "requested" -> "na fila"
+        status == "in_progress" -> "rodando"
+        conclusion == "success" -> "passou"
+        conclusion == "failure" -> "falhou"
+        conclusion == "cancelled" -> "cancelado"
+        conclusion == "skipped" -> "pulado"
+        conclusion == "timed_out" -> "estourou o tempo"
+        conclusion == "action_required" -> "esperando aprovação"
+        conclusion.isNotBlank() -> conclusion
+        else -> status
+    }
+
+    private fun runId(args: JSONObject): Long? =
+        args.optLong("execucao", 0L).takeIf { it > 0 } ?: args.optString("execucao").filter { it.isDigit() }.toLongOrNull()
+
+    /** Últimas execuções do GitHub Actions (builds e testes). */
+    fun listRuns(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val branch = ref(args, "ramo", "branch")
+        val (c, b) = request("/repos/$repo/actions/runs?per_page=10" + if (branch.isNotBlank()) "&branch=${q(branch)}" else "")
+        if (c != 200) return failure(c, b)
+        val arr = JSONObject(b).optJSONArray("workflow_runs") ?: JSONArray()
+        if (arr.length() == 0) return JSONObject().put("repositorio", repo).put("execucoes", JSONArray())
+            .put("dica", "Nenhuma execução do Actions" + (if (branch.isNotBlank()) " no ramo $branch" else "") + ". O repositório pode não ter workflow em .github/workflows.").toString()
+        return JSONObject().put("repositorio", repo).put("execucoes", JSONArray().apply {
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                put(JSONObject().put("execucao", r.optLong("id")).put("workflow", r.optString("name"))
+                    .put("titulo", r.optString("display_title")).put("ramo", r.optString("head_branch"))
+                    .put("commit", r.optString("head_sha").take(7))
+                    .put("situacao", runState(r.optString("status"), r.optString("conclusion", "")))
+                    .put("quando", r.optString("created_at")).put("link", r.optString("html_url")))
+            }
+        }).toString()
+    }
+
+    /** Uma execução do Actions: cada etapa e, quando falhou, o trecho do log com o erro. */
+    fun viewRun(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val id = runId(args) ?: run {
+            val branch = ref(args, "ramo", "branch")
+            val (c, b) = request("/repos/$repo/actions/runs?per_page=1" + if (branch.isNotBlank()) "&branch=${q(branch)}" else "")
+            if (c != 200) return failure(c, b)
+            JSONObject(b).optJSONArray("workflow_runs")?.optJSONObject(0)?.optLong("id")
+                ?: return err("Nenhuma execução do Actions encontrada em $repo.")
+        }
+        val (cr, br) = request("/repos/$repo/actions/runs/$id")
+        if (cr != 200) return failure(cr, br)
+        val run = JSONObject(br)
+        val (cj, bj) = request("/repos/$repo/actions/runs/$id/jobs?per_page=50")
+        if (cj != 200) return failure(cj, bj)
+        val jobs = JSONObject(bj).optJSONArray("jobs") ?: JSONArray()
+        val out = JSONArray()
+        var logsRead = 0
+        for (i in 0 until jobs.length()) {
+            val j = jobs.getJSONObject(i)
+            val state = runState(j.optString("status"), j.optString("conclusion", ""))
+            val steps = j.optJSONArray("steps") ?: JSONArray()
+            val failedSteps = (0 until steps.length()).map { steps.getJSONObject(it) }
+                .filter { it.optString("conclusion") == "failure" }.map { it.optString("name") }
+            val item = JSONObject().put("etapa", j.optString("name")).put("situacao", state)
+            if (failedSteps.isNotEmpty()) item.put("passos_que_falharam", JSONArray(failedSteps))
+            if (state == "falhou" && logsRead < 2) {
+                logsRead++
+                val (cl, bl) = request("/repos/$repo/actions/jobs/${j.optLong("id")}/logs")
+                if (cl == 200) item.put("erro_no_log", errorExcerpt(bl))
+                else item.put("erro_no_log", "Não consegui ler o log (${cl}). " + LlmClient.shortDetail(bl))
+            }
+            out.put(item)
+        }
+        return JSONObject().put("repositorio", repo).put("execucao", id).put("workflow", run.optString("name"))
+            .put("titulo", run.optString("display_title")).put("ramo", run.optString("head_branch"))
+            .put("commit", run.optString("head_sha").take(7))
+            .put("situacao", runState(run.optString("status"), run.optString("conclusion", "")))
+            .put("link", run.optString("html_url")).put("etapas", out).toString()
+    }
+
+    /** Roda de novo uma execução do Actions (por padrão só as etapas que falharam). */
+    fun rerun(args: JSONObject): String {
+        val repo = resolveRepo(args) ?: return err("Diga o repositório no formato dono/nome.")
+        val id = runId(args) ?: return err("Diga o número da execução em 'execucao' (veja com github_ver_actions).")
+        val onlyFailed = if (args.has("so_falhas")) args.optBoolean("so_falhas") else true
+        val (c, b) = request("/repos/$repo/actions/runs/$id/" + if (onlyFailed) "rerun-failed-jobs" else "rerun", "POST", JSONObject())
+        if (c == 403 && b.contains("already running", ignoreCase = true)) return err("Essa execução ainda está rodando. Espere terminar para rodar de novo.")
+        if (c != 201) return failure(c, b)
+        return JSONObject().put("ok", true).put("execucao", id).put("so_falhas", onlyFailed)
+            .put("dica", "Veja o resultado depois com github_ver_execucao.").toString()
+    }
+
     private fun parseFiles(args: JSONObject): JSONArray? =
         args.optJSONArray("arquivos") ?: args.optString("arquivos").takeIf { it.isNotBlank() }?.let { runCatching { JSONArray(it) }.getOrNull() }
 
@@ -488,4 +580,33 @@ private val BINARY_EXT = setOf(
     "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "svgz", "jar", "keystore", "jks", "apk", "aab", "aar", "so", "dex",
     "zip", "gz", "tgz", "7z", "rar", "pdf", "ttf", "otf", "woff", "woff2", "mp3", "mp4", "wav", "ogg", "m4a", "class", "bin"
 )
+
+private val LOG_TIME = Regex("^\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z ?")
+private val LOG_ERROR = Regex(
+    "##\\[error]|\\berror\\b|\\bFAILED\\b|Exception|AssertionError|What went wrong|Caused by|^e: |BUILD FAILED|Traceback|npm ERR!|\\bfailed\\b",
+    RegexOption.IGNORE_CASE
+)
+
+private val LOG_NOISE = Regex("\\b0 (failed|failures|errors?)\\b|\\(0 failed\\)|continue-on-error|fail-fast", RegexOption.IGNORE_CASE)
+
+/** Tira do log do Actions só as linhas em volta dos erros (ou o fim do log, se não achar nenhum). */
+fun errorExcerpt(log: String, maxChars: Int = 8000): String {
+    val lines = log.lines().map { it.replace(LOG_TIME, "").trimEnd() }.filter { it.isNotBlank() }
+    val hits = lines.indices.filter {
+        LOG_ERROR.containsMatchIn(lines[it]) && !lines[it].startsWith("##[group]") && !LOG_NOISE.containsMatchIn(lines[it])
+    }
+    val keep = sortedSetOf<Int>()
+    for (i in hits) for (k in (i - 3).coerceAtLeast(0)..(i + 6).coerceAtMost(lines.lastIndex)) keep += k
+    // Os erros que importam costumam estar no fim do log.
+    val chosen = if (keep.isEmpty()) ((lines.size - 60).coerceAtLeast(0) until lines.size).toList() else keep.toList().takeLast(160)
+    val sb = StringBuilder()
+    var prev = -2
+    for (i in chosen) {
+        if (prev >= 0 && i != prev + 1) sb.append("[…]\n")
+        sb.append(lines[i].take(400)).append('\n')
+        prev = i
+    }
+    val text = sb.toString().trim()
+    return if (text.length > maxChars) "[…]\n" + text.takeLast(maxChars) else text
+}
 

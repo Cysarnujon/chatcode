@@ -64,8 +64,8 @@ object ToolNames {
     val ALL = listOf(DATA_HORA, CALCULADORA, BUSCAR, ABRIR, MEMORIA, GITHUB_LER, GITHUB_MUDAR)
 
     /** Funções que o modelo chama e o grupo de cada uma. */
-    val GITHUB_READ_FUNCS = listOf("github_listar_repositorios", "github_arvore", "github_ler_arquivo", "github_buscar_codigo", "github_listar_issues", "github_listar_ramos", "github_listar_prs", "github_ver_pr")
-    val GITHUB_WRITE_FUNCS = listOf("github_salvar_arquivo", "github_editar_varios", "github_abrir_issue", "github_criar_ramo", "github_abrir_pr", "github_juntar_pr")
+    val GITHUB_READ_FUNCS = listOf("github_listar_repositorios", "github_arvore", "github_ler_arquivo", "github_buscar_codigo", "github_listar_issues", "github_listar_ramos", "github_listar_prs", "github_ver_pr", "github_ver_actions", "github_ver_execucao")
+    val GITHUB_WRITE_FUNCS = listOf("github_salvar_arquivo", "github_editar_varios", "github_abrir_issue", "github_criar_ramo", "github_abrir_pr", "github_juntar_pr", "github_rodar_de_novo")
 
     fun groupOf(function: String): String = when (function) {
         in GITHUB_READ_FUNCS -> GITHUB_LER
@@ -99,6 +99,9 @@ object ToolNames {
         "github_criar_ramo" -> "GitHub: criar ramo"
         "github_abrir_pr" -> "GitHub: abrir pull request"
         "github_juntar_pr" -> "GitHub: juntar pull request"
+        "github_ver_actions" -> "GitHub: ver o Actions"
+        "github_ver_execucao" -> "GitHub: ler o resultado do Actions"
+        "github_rodar_de_novo" -> "GitHub: rodar o Actions de novo"
         "github_listar_issues" -> "GitHub: ver issues"
         "github_salvar_arquivo" -> "GitHub: salvar arquivo"
         "github_abrir_issue" -> "GitHub: abrir issue"

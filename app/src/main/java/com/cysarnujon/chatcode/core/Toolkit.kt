@@ -139,6 +139,19 @@ class Toolkit(
                 schema(Triple("repositorio", "string", "dono/nome"), Triple("numero", "integer", "Número do pull request"))
             ) { args -> github.viewPull(args) }
             out += ToolSpec(
+                "github_ver_actions", "Lista as últimas execuções do GitHub Actions (build e testes) e diz se passaram ou falharam.",
+                schema(Triple("repositorio", "string", "dono/nome"), Triple("ramo", "string", "Só deste ramo (opcional)"), required = listOf("repositorio"))
+            ) { args -> github.listRuns(args) }
+            out += ToolSpec(
+                "github_ver_execucao", "Mostra uma execução do Actions: cada etapa e, se falhou, o trecho do log com o erro. Sem número, mostra a mais recente.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("execucao", "integer", "Número da execução (opcional; sem ele, a mais recente)"),
+                    Triple("ramo", "string", "Ramo, para pegar a mais recente dele (opcional)"),
+                    required = listOf("repositorio")
+                )
+            ) { args -> github.viewRun(args) }
+            out += ToolSpec(
                 "github_listar_issues", "Lista as issues abertas de um repositório.",
                 schema(Triple("repositorio", "string", "dono/nome"))
             ) { args -> github.listIssues(args) }
@@ -191,6 +204,15 @@ class Toolkit(
                     required = listOf("repositorio", "numero")
                 )
             ) { args -> github.mergePull(args) }
+            out += ToolSpec(
+                "github_rodar_de_novo", "Roda de novo uma execução do Actions (por padrão só as etapas que falharam). A pessoa precisa aprovar.",
+                schema(
+                    Triple("repositorio", "string", "dono/nome"),
+                    Triple("execucao", "integer", "Número da execução"),
+                    Triple("so_falhas", "boolean", "true (padrão) para rodar só o que falhou"),
+                    required = listOf("repositorio", "execucao")
+                )
+            ) { args -> github.rerun(args) }
             out += ToolSpec(
                 "github_abrir_issue", "Abre uma issue num repositório do GitHub. A pessoa precisa aprovar.",
                 schema(
@@ -328,6 +350,7 @@ fun githubWorkflow(toolNames: Set<String>): String {
             append(" Faça as mudanças num commit só com github_editar_varios, de preferência com trocas de trechos exatos copiados do arquivo.")
             append(" Para mudanças maiores, crie um ramo (github_criar_ramo), faça os commits nele com o campo ramo preenchido e abra um pull request (github_abrir_pr).")
             append(" Só junte um pull request (github_juntar_pr) quando a pessoa pedir.")
+            append(" Depois de um commit, confira o build com github_ver_actions; se falhou, leia o erro com github_ver_execucao, corrija e confira de novo.")
             append(" Antes de qualquer mudança, diga em poucas palavras o que vai mudar; a pessoa aprova cada uma.")
         }
     }

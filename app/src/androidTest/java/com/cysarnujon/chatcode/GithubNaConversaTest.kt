@@ -185,5 +185,25 @@ class GithubNaConversaTest {
         assertTool("ferramenta:github_listar_prs:ok", sent)
         assertTrue("faltou o ramo padrão: ${sent.takeLast(1500)}", sent.contains("\"ramo_padrao\":\"main\""))
     }
+
+    @Test fun agenteLeOErroDoActions() {
+        server.enqueue(
+            sse(
+                toolCall(0, "c1", "github_ver_actions", JSONObject()),
+                toolCall(1, "c2", "github_ver_execucao", JSONObject().put("execucao", 52677940100L))
+            )
+        )
+        server.enqueue(sse(JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", "O build falhou num teste de tela."))))))
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.onNodeWithTag("campo_mensagem").performTextInput("Por que o build falhou?")
+        rule.onNode(hasContentDescription("Enviar")).performClick()
+        rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 90_000)
+
+        val sent = sentToModel()
+        assertTool("ferramenta:github_ver_actions:ok", sent)
+        assertTool("ferramenta:github_ver_execucao:ok", sent)
+        assertTrue("faltou o erro do log: ${sent.takeLast(2000)}", sent.contains("\"situacao\":\"falhou\"") && sent.contains("erro_no_log"))
+    }
 }
 

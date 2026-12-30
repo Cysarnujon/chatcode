@@ -152,3 +152,19 @@ class LiveGithubRamosTest {
         assertTrue(prs.toString(), prs.has("pull_requests"))
     }
 }
+
+class LiveGithubActionsTest {
+    @org.junit.Test fun leUmaExecucaoQueFalhouDeVerdade() {
+        val token = System.getenv("GITHUB_TOKEN")
+        org.junit.Assume.assumeTrue(!token.isNullOrBlank())
+        val gh = com.cysarnujon.chatcode.core.GithubClient({ token })
+        val runs = JSONObject(gh.listRuns(JSONObject().put("repositorio", "Cysarnujon/chatcode")))
+        println("GitHub Actions: ${runs.toString().take(300)}")
+        assertTrue(runs.toString(), (runs.optJSONArray("execucoes")?.length() ?: 0) > 0)
+        // A execução 52677940100 falhou de verdade num teste de tela (versão 1.0.5).
+        val failed = JSONObject(gh.viewRun(JSONObject().put("repositorio", "Cysarnujon/chatcode").put("execucao", 52677940100L)))
+        println("GitHub execução: ${failed.toString().take(1500)}")
+        assertTrue(failed.toString(), failed.optString("situacao") == "falhou")
+        assertTrue(failed.toString().take(3000), failed.toString().contains("FAILED") || failed.toString().contains("AssertionError"))
+    }
+}
