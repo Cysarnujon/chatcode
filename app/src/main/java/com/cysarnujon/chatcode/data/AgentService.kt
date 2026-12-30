@@ -60,7 +60,8 @@ class AgentService : Service() {
 
         /** Troca o texto da notificação enquanto trabalha. */
         fun update(ctx: Context, text: String) {
-            if (!running) return
+            // Se o serviço parou no meio (o Android pode parar), tenta ligar de novo para o trabalho seguir.
+            if (!running) { start(ctx, text); return }
             runCatching { ctx.getSystemService(NotificationManager::class.java).notify(WORK_ID, workNotification(ctx, text)) }
         }
 

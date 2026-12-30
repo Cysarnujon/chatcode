@@ -145,7 +145,11 @@ class SegundoPlanoTest {
         assertEquals("sem internet não devia ficar tentando", requestsWhileOffline, srv.requestCount)
         val note = notifications().firstOrNull { it.id == AgentService.WORK_ID }?.notification?.extras?.getCharSequence("android.text")?.toString()
         log("Notificação sem internet: $note")
-        assertTrue("a notificação devia dizer que espera a internet: $note", note?.contains("Sem internet") == true)
+        if (note?.contains("Sem internet") != true) {
+            log("Serviço: " + shell("dumpsys activity services ${ctx.packageName}").take(2500))
+            log("Notificações do app: " + notifications().map { it.id.toString() + "=" + it.notification.extras.getCharSequence("android.text") })
+        }
+        assertTrue("a notificação devia dizer que espera a internet: $note (serviço rodando: ${AgentService.running})", note?.contains("Sem internet") == true)
 
         val back = System.currentTimeMillis()
         shell("cmd connectivity airplane-mode disable")
