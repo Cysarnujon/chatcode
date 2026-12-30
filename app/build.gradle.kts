@@ -19,21 +19,26 @@ android {
 
     // Uma assinatura só para todas as versões, assim o app atualiza por cima
     // pelo botão de atualização sem precisar desinstalar.
+    // A chave que assina o APK vem dos segredos do GitHub (o workflow cria o arquivo e passa a senha).
+    // Enquanto os segredos não existem, usa o arquivo antigo do repositório (a mesma chave).
+    val chaveArquivo = System.getenv("CHATCODE_KEYSTORE_FILE")?.let { file(it) }
+        ?: file("chatcode-ci.keystore").takeIf { it.exists() }
+    val chaveSenha = System.getenv("CHATCODE_KEYSTORE_SENHA") ?: "chatcode-ci"
     signingConfigs {
-        create("chatcode") {
-            storeFile = file("chatcode-ci.keystore")
-            storePassword = "chatcode-ci"
+        if (chaveArquivo != null) create("chatcode") {
+            storeFile = chaveArquivo
+            storePassword = chaveSenha
             keyAlias = "chatcode"
-            keyPassword = "chatcode-ci"
+            keyPassword = chaveSenha
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("chatcode")
+            if (chaveArquivo != null) signingConfig = signingConfigs.getByName("chatcode")
         }
         release {
-            signingConfig = signingConfigs.getByName("chatcode")
+            if (chaveArquivo != null) signingConfig = signingConfigs.getByName("chatcode")
             isMinifyEnabled = false
         }
     }

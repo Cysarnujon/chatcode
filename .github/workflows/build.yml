@@ -32,6 +32,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Preparar a chave que assina o APK
+        env:
+          CHAVE: ${{ secrets.CHATCODE_KEYSTORE }}
+          SENHA: ${{ secrets.CHATCODE_KEYSTORE_SENHA }}
+          DIGITAL: "B1:06:2F:AF:A2:6A:1C:D4:CC:C7:C5:D4:D0:BE:C2:6F:78:38:19:1E:D1:9D:DB:52:8D:6E:D1:00:9F:A7:7B:25"
+        run: |
+          if [ -n "$CHAVE" ] && [ -n "$SENHA" ]; then
+            printf '%s' "$CHAVE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/chatcode.keystore"
+            FP=$(keytool -list -v -keystore "$RUNNER_TEMP/chatcode.keystore" -storepass "$SENHA" -alias chatcode 2>/dev/null | grep -m1 'SHA256:' | awk '{print $2}')
+            if [ "$FP" != "$DIGITAL" ]; then
+              echo "::error::A chave dos segredos não é a mesma que assina o ChatCode (ou a senha está errada). Confira os segredos CHATCODE_KEYSTORE e CHATCODE_KEYSTORE_SENHA."
+              exit 1
+            fi
+            echo "CHATCODE_KEYSTORE_FILE=$RUNNER_TEMP/chatcode.keystore" >> "$GITHUB_ENV"
+            echo "CHATCODE_KEYSTORE_SENHA=$SENHA" >> "$GITHUB_ENV"
+            echo "Chave: vem dos segredos do GitHub (a mesma de antes)."
+          elif [ -f app/chatcode-ci.keystore ]; then
+            echo "Chave: ainda vem do arquivo do repositório (os segredos ainda não foram criados)."
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::error::Faltam os segredos CHATCODE_KEYSTORE e CHATCODE_KEYSTORE_SENHA."
+            exit 1
+          else
+            echo "Chave: sem segredos neste pull request; o APK de teste usa a chave de depuração."
+          fi
       - name: Compilar
         run: gradle assembleDebug assembleDebugAndroidTest --stacktrace
       - name: Testes do núcleo (sem internet e com o Kilo pela internet)
@@ -80,6 +104,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Preparar a chave que assina o APK
+        env:
+          CHAVE: ${{ secrets.CHATCODE_KEYSTORE }}
+          SENHA: ${{ secrets.CHATCODE_KEYSTORE_SENHA }}
+          DIGITAL: "B1:06:2F:AF:A2:6A:1C:D4:CC:C7:C5:D4:D0:BE:C2:6F:78:38:19:1E:D1:9D:DB:52:8D:6E:D1:00:9F:A7:7B:25"
+        run: |
+          if [ -n "$CHAVE" ] && [ -n "$SENHA" ]; then
+            printf '%s' "$CHAVE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/chatcode.keystore"
+            FP=$(keytool -list -v -keystore "$RUNNER_TEMP/chatcode.keystore" -storepass "$SENHA" -alias chatcode 2>/dev/null | grep -m1 'SHA256:' | awk '{print $2}')
+            if [ "$FP" != "$DIGITAL" ]; then
+              echo "::error::A chave dos segredos não é a mesma que assina o ChatCode (ou a senha está errada). Confira os segredos CHATCODE_KEYSTORE e CHATCODE_KEYSTORE_SENHA."
+              exit 1
+            fi
+            echo "CHATCODE_KEYSTORE_FILE=$RUNNER_TEMP/chatcode.keystore" >> "$GITHUB_ENV"
+            echo "CHATCODE_KEYSTORE_SENHA=$SENHA" >> "$GITHUB_ENV"
+            echo "Chave: vem dos segredos do GitHub (a mesma de antes)."
+          elif [ -f app/chatcode-ci.keystore ]; then
+            echo "Chave: ainda vem do arquivo do repositório (os segredos ainda não foram criados)."
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::error::Faltam os segredos CHATCODE_KEYSTORE e CHATCODE_KEYSTORE_SENHA."
+            exit 1
+          else
+            echo "Chave: sem segredos neste pull request; o APK de teste usa a chave de depuração."
+          fi
       - name: Rodar os testes de tela
         uses: reactivecircus/android-emulator-runner@v2
         env:
