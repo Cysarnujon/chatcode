@@ -132,8 +132,14 @@ class PastasTest {
         device.wait(Until.findObject(By.text(Pattern.compile("(?i)allow|permitir"))), 10_000)!!.click()
 
         rule.waitUntilAtLeastOneExists(hasTestTag("pasta:CofreTeste"), 15_000)
-        rule.waitUntilAtLeastOneExists(hasText("arquivos", substring = true).or(hasText("Não consegui", substring = true)), 15_000)
-        rule.onNode(hasText("1 arquivos")).assertExists()
+        // Espera a contagem terminar ("Contando arquivos…" vira "N arquivos" ou um erro).
+        val counted = androidx.compose.ui.test.SemanticsMatcher("contagem pronta") { node ->
+            node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+                .any { Regex("^\\d+ arquivos$").matches(it.text) || it.text.startsWith("Não consegui") }
+        }
+        rule.waitUntilAtLeastOneExists(counted, 20_000)
+        val shown = rule.onAllNodes(counted).fetchSemanticsNodes().flatMap { it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() } }.map { it.text }
+        assertTrue("a pasta devia ter 1 arquivo: $shown; no disco: " + shell("ls -la $dir"), shown.contains("1 arquivos"))
 
         // Grava pelo acesso do seletor, como o agente faz, criando uma subpasta.
         val f = Store(ctx).folders.single()

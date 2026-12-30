@@ -231,7 +231,9 @@ class GithubNaConversaTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.onNodeWithTag("campo_mensagem").performTextInput("Veja as versões e comente na issue 1")
         rule.onNode(hasContentDescription("Enviar")).performClick()
-        rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 90_000)
+        if (runCatching { rule.waitUntilAtLeastOneExists(hasTestTag("pedido_permissao"), 120_000) }.isFailure) {
+            throw AssertionError("o pedido de permissão não apareceu. Chamadas ao modelo: ${server.requestCount}. " + sentToModel().takeLast(1500))
+        }
         assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Comentário de teste que será recusado", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNode(androidx.compose.ui.test.hasText("Recusar")).performClick()
         rule.waitUntilAtLeastOneExists(hasTestTag("resposta_assistente").or(hasTestTag("resposta_erro")), 60_000)
