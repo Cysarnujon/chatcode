@@ -50,7 +50,21 @@ class PermissionRequest(val record: ToolRecord, val agentName: String) {
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
     private val client = LlmClient()
-    private val runner = AgentRunner(client)
+    private val network = com.cysarnujon.chatcode.data.NetworkWaiter(app)
+    /** Se a conexão com o provedor cair: espera a internet voltar e tenta de novo do mesmo ponto (até uns 10 minutos). */
+    private val runner = AgentRunner(client) { attempt, _, setStatus ->
+        if (attempt > 8) return@AgentRunner false
+        if (!network.isOnline()) {
+            setStatus("Sem internet. Esperando a conexão voltar para continuar…")
+            com.cysarnujon.chatcode.data.AgentService.update(app, "Sem internet. Esperando a conexão voltar…")
+            if (!network.awaitOnline(10 * 60_000L)) return@AgentRunner false
+        }
+        setStatus("A conexão com o provedor caiu. Tentando de novo (tentativa $attempt)…")
+        com.cysarnujon.chatcode.data.AgentService.update(app, "Reconectando ao provedor (tentativa $attempt)…")
+        kotlinx.coroutines.delay(minOf(30_000L, 1500L shl (attempt - 1)))
+        true
+    }
+    private val appRef get() = getApplication<ChatCodeApp>()
     private val builtin = BuiltinTools()
     private val github = GithubClient({ store.githubToken }, { store.githubDefaultRepo })
     /** O mesmo cofre entre as ferramentas: o índice e as notas ficam guardados e só o que mudou é lido de novo. */
@@ -199,6 +213,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    override fun onCleared() {
+        com.cysarnujon.chatcode.data.AgentService.stop(getApplication())
+        super.onCleared()
+    }
+
     private fun persist() {
         val toSave = conversations.filterNot { it.id in temporaryIds }
         viewModelScope.launch(Dispatchers.IO) { runCatching { store.saveConversations(toSave) } }
@@ -320,10 +339,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val (provider, model) = resolveModel(agent) ?: run {
             notice = "Escolha um modelo no seletor de baixo."; return
         }
+        com.cysarnujon.chatcode.data.AgentService.start(appRef, "${agent.name} pensando…")
         job = viewModelScope.launch {
             sending = true
             liveAgentId = agent.id
             live = AgentProgress()
+            var lastNote = ""
             val endpoint = Endpoint(provider.baseUrl, store.getKey(provider.id))
             val conv = conversations.first { it.id == convId }
             val visible = conv.messages.filterNot { it.error }.takeLast(40)
@@ -349,10 +370,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     fallbackCandidates(provider, model), system, history, specs, agent.temperature,
                     needsPermission = { ToolNames.effectivePolicy(it, policies) == ToolPolicy.PERGUNTAR },
                     askPermission = { rec -> askUser(rec, agent.name) },
-                    onUpdate = { live = it },
+                    onUpdate = { p ->
+                        live = p
+                        val note = workNote(agent.name, p)
+                        if (note != lastNote) { lastNote = note; com.cysarnujon.chatcode.data.AgentService.update(appRef, note) }
+                    },
                     onSwitch = { from, to, err ->
-                        notice = "${from.model} falhou (${LlmClient.friendlyError(err)}). Tentando ${to.model}."
-                        live = AgentProgress()
+                        // Continua do mesmo ponto com o outro modelo, sem repetir as ferramentas já usadas.
+                        notice = "${from.model} falhou (${LlmClient.friendlyError(err)}). Continuando com ${to.model}."
                     },
                     isChange = { ToolNames.groupOf(it) in ToolNames.ALWAYS_ASK }
                 )
@@ -389,6 +414,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 pendingPermission = null
                 sending = false
                 live = null
+                com.cysarnujon.chatcode.data.AgentService.stop(appRef)
+            }
+            if (!appRef.isVisible) {
+                val last = conversations.firstOrNull { it.id == convId }?.messages?.lastOrNull()
+                if (last != null && last.role == "assistant")
+                    com.cysarnujon.chatcode.data.AgentService.alert(
+                        appRef, if (last.error) "${agent.name}: a resposta parou" else "${agent.name} respondeu",
+                        last.text.replace(Regex("[*_`#>]"), "").take(300)
+                    )
             }
             if (finalText.isNotBlank()) onReplyFinished?.invoke(finalText)
         }
@@ -430,9 +464,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    /** Texto da notificação enquanto o agente trabalha. */
+    private fun workNote(agentName: String, p: AgentProgress): String = when {
+        p.status.isNotBlank() -> p.status
+        p.tools.any { it.status == "aguardando" } -> "Esperando o seu Permitir"
+        p.tools.lastOrNull { it.status == "rodando" } != null -> "Usando: " + Toolkit.label(p.tools.last { it.status == "rodando" }.name)
+        p.text.isNotBlank() -> "$agentName escrevendo a resposta…"
+        else -> "$agentName pensando…"
+    }
+
     private suspend fun askUser(record: ToolRecord, agentName: String): Boolean {
         val req = PermissionRequest(record, agentName)
         withContext(Dispatchers.Main) { pendingPermission = req }
+        if (!appRef.isVisible) com.cysarnujon.chatcode.data.AgentService.alert(appRef, "$agentName precisa do seu Permitir", Toolkit.label(record.name))
         val ok = req.answer.await()
         withContext(Dispatchers.Main) { if (pendingPermission === req) pendingPermission = null }
         return ok

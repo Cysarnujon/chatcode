@@ -6,12 +6,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
+import androidx.lifecycle.ViewModelProvider
+import com.cysarnujon.chatcode.data.AgentService
 import com.cysarnujon.chatcode.ui.ChatApp
 import com.cysarnujon.chatcode.ui.ChatCodeTheme
 
 class MainActivity : ComponentActivity() {
-    private val vm: ChatViewModel by viewModels()
+    private val app get() = application as ChatCodeApp
+    // A conversa vive no app, não na tela: continua mesmo se a tela fechar no meio de uma resposta.
+    private val vm: ChatViewModel by lazy {
+        ViewModelProvider(app, ViewModelProvider.AndroidViewModelFactory.getInstance(application))[ChatViewModel::class.java]
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -25,5 +30,22 @@ class MainActivity : ComponentActivity() {
                 ChatApp(vm, shared)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.visibleScreens++
+        AgentService.clearAlert(this)
+    }
+
+    override fun onStop() {
+        app.visibleScreens = (app.visibleScreens - 1).coerceAtLeast(0)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        // Fechou o app sem nada rodando: começa do zero na próxima vez, como antes.
+        if (isFinishing && !isChangingConfigurations && !vm.sending) app.viewModelStore.clear()
+        super.onDestroy()
     }
 }

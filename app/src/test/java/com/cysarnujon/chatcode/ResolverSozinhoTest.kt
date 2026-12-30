@@ -91,22 +91,65 @@ class ResolverSozinhoTest {
         } catch (e: ApiException) { assertEquals(401, e.code) }
     }
 
-    @Test fun naoRepeteMudancaAprovadaAoTrocarDeModelo() = runBlocking {
+    @Test fun aoTrocarDeModeloContinuaSemRepetirMudanca() = runBlocking {
         var saves = 0
         val spec = ToolSpec("github_salvar_arquivo", "salva", schema()) { saves++; JSONObject().put("ok", true).toString() }
         server.enqueue(sse(call("1", "github_salvar_arquivo", JSONObject())))
         server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
-        try {
-            runner.runWithFallback(
-                listOf(AgentRunner.Candidate(endpoint(), "m1", "P"), AgentRunner.Candidate(endpoint(), "m2", "P")),
-                "", listOf(HistoryItem("user", "salva")), listOf(spec), null,
-                needsPermission = { false }, askPermission = { true }, onUpdate = {},
-                onSwitch = { _, _, _ -> fail("não devia trocar depois de uma mudança") },
-                isChange = { it == "github_salvar_arquivo" }
-            )
-            fail("devia falhar")
-        } catch (e: ApiException) { assertEquals(500, e.code) }
+        server.enqueue(sse(text("Salvei o arquivo.")))
+        val switches = mutableListOf<String>()
+        val (used, r) = runner.runWithFallback(
+            listOf(AgentRunner.Candidate(endpoint(), "m1", "P"), AgentRunner.Candidate(endpoint(), "m2", "P")),
+            "", listOf(HistoryItem("user", "salva")), listOf(spec), null,
+            needsPermission = { false }, askPermission = { true }, onUpdate = {},
+            onSwitch = { from, to, _ -> switches += "${from.model}->${to.model}" },
+            isChange = { it == "github_salvar_arquivo" }
+        )
         assertEquals(1, saves)
+        assertEquals("m2", used.model)
+        assertEquals(listOf("m1->m2"), switches)
+        assertEquals("Salvei o arquivo.", r.text)
+        assertEquals(listOf("ok"), r.tools.map { it.status })
+        server.takeRequest(); server.takeRequest()
+        val third = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("m2", third.getString("model"))
+        val msgs = third.getJSONArray("messages")
+        assertEquals("o segundo modelo recebe o resultado da mudança já feita", "tool", msgs.getJSONObject(msgs.length() - 1).getString("role"))
+    }
+
+    @Test fun conexaoCaiNoMeioERetomaDeOndeParou() = runBlocking {
+        var saves = 0
+        val spec = ToolSpec("salvar", "salva", schema()) { saves++; JSONObject().put("ok", true).toString() }
+        val attempts = mutableListOf<Int>()
+        val statuses = mutableListOf<String>()
+        val r2 = AgentRunner(LlmClient()) { attempt, _, setStatus -> attempts += attempt; setStatus("Sem internet. Esperando a conexão voltar…"); true }
+        server.enqueue(sse(call("1", "salvar", JSONObject())))
+        // A resposta começa a chegar e a conexão cai no meio.
+        server.enqueue(sse(text("Parte que "), text("vai sumir "), text("e não pode aparecer duas vezes. ".repeat(200)))
+            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        server.enqueue(MockResponse().setResponseCode(503).setBody("{}"))
+        server.enqueue(sse(text("Pronto, salvei.")))
+        val r = r2.run(endpoint(), "m", "", listOf(HistoryItem("user", "salva")), listOf(spec), null,
+            needsPermission = { false }, askPermission = { true }, onUpdate = { if (it.status.isNotEmpty()) statuses += it.status })
+        assertEquals(1, saves)
+        assertEquals("Pronto, salvei.", r.text)
+        assertEquals(listOf(1, 2), attempts)
+        assertTrue(statuses.toString(), statuses.contains("Sem internet. Esperando a conexão voltar…"))
+        assertEquals(4, server.requestCount)
+        server.takeRequest(); server.takeRequest(); server.takeRequest()
+        val last = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("messages")
+        assertEquals("tool", last.getJSONObject(last.length() - 1).getString("role"))
+    }
+
+    @Test fun desisteQuandoNaoDaParaReconectar() = runBlocking {
+        val r2 = AgentRunner(LlmClient()) { attempt, _, _ -> attempt < 3 }
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(502).setBody("{}")) }
+        try {
+            r2.run(endpoint(), "m", "", listOf(HistoryItem("user", "oi")), emptyList(), null,
+                needsPermission = { false }, askPermission = { true }, onUpdate = {})
+            fail("devia desistir")
+        } catch (e: ApiException) { assertEquals(502, e.code) }
+        assertEquals(3, server.requestCount)
     }
 
     @Test fun instrucaoDeResolverEstaNoSistema() {

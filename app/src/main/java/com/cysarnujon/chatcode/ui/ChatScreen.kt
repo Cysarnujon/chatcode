@@ -559,6 +559,9 @@ private fun LiveMessage(live: AgentProgress, agent: Agent?, model: String) {
         Spacer(Modifier.height(8.dp))
         if (live.reasoning.isNotBlank()) { ThoughtBox(live.reasoning, liveNow = live.text.isBlank()); Spacer(Modifier.height(8.dp)) }
         ToolList(live.tools)
+        if (live.status.isNotBlank()) {
+            Text(live.status, color = Palette.TextMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("reconectando").padding(bottom = 6.dp))
+        }
         if (live.text.isBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.TextMuted)

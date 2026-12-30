@@ -17,14 +17,37 @@ data class HistoryItem(val role: String, val text: String, val imageDataUrl: Str
 data class AgentProgress(
     val text: String = "",
     val reasoning: String = "",
-    val tools: List<ToolRecord> = emptyList()
+    val tools: List<ToolRecord> = emptyList(),
+    /** Aviso do momento, por exemplo quando a conexão caiu e o app está tentando de novo. */
+    val status: String = ""
 )
+
+/**
+ * Tudo o que o agente já fez nesta resposta: a conversa mandada ao modelo (com os resultados das ferramentas),
+ * o texto, o raciocínio e as ferramentas. Se a conexão cair ou o modelo trocar, continua daqui, sem repetir nada.
+ */
+class RunState(val messages: JSONArray) {
+    val text = StringBuilder()
+    val reasoning = StringBuilder()
+    val records = mutableListOf<ToolRecord>()
+    val failed = mutableMapOf<String, String>()
+    var round = 0
+}
+
+/**
+ * O que fazer quando a conexão com o provedor cai: espera (e mostra um aviso com setStatus) e devolve true
+ * para tentar de novo, ou false para desistir. attempt começa em 1.
+ */
+typealias Reconnect = suspend (attempt: Int, error: Throwable, setStatus: (String) -> Unit) -> Boolean
 
 /**
  * Roda um agente: manda a conversa, executa as ferramentas que o modelo pedir
  * (perguntando antes quando a ferramenta exige) e repete até a resposta final.
  */
-class AgentRunner(private val client: LlmClient) {
+class AgentRunner(
+    private val client: LlmClient,
+    private val reconnect: Reconnect = { _, _, _ -> false }
+) {
 
     companion object {
         const val PLAN_TOOL = "plano"
@@ -74,6 +97,13 @@ class AgentRunner(private val client: LlmClient) {
             else -> false
         }
 
+        /** A conexão com o provedor caiu ou ele está sobrecarregado: dá para tentar de novo do mesmo ponto. */
+        fun isConnectionError(e: Throwable): Boolean = when (e) {
+            is ApiException -> e.code in setOf(408, 425, 429) || e.code >= 500
+            is java.io.IOException -> true
+            else -> false
+        }
+
         /** Texto do erro, mesmo quando a exceção não tem mensagem. */
         fun describeError(e: Throwable): String {
             val msg = e.message?.takeIf { it.isNotBlank() }
@@ -105,34 +135,59 @@ class AgentRunner(private val client: LlmClient) {
         needsPermission: (String) -> Boolean,
         askPermission: suspend (ToolRecord) -> Boolean,
         onUpdate: (AgentProgress) -> Unit,
-        maxRounds: Int = 8
+        maxRounds: Int = 8,
+        state: RunState? = null
     ): AgentProgress {
-        val messages = buildMessages(systemPrompt, history)
+        val st = state ?: RunState(buildMessages(systemPrompt, history))
+        val messages = st.messages
         val modelKey = endpoint.baseUrl + "|" + model
         var useTools = tools.isNotEmpty() && modelKey !in noToolModels
         val toolsJson = JSONArray().apply { tools.forEach { put(it.toApi()) } }
-        val text = StringBuilder()
-        val reasoning = StringBuilder()
-        val records = mutableListOf<ToolRecord>()
+        val text = st.text
+        val reasoning = st.reasoning
+        val records = st.records
+        var status = ""
 
-        fun publish() = onUpdate(AgentProgress(text.toString(), reasoning.toString(), records.toList()))
+        fun publish() = onUpdate(AgentProgress(text.toString(), reasoning.toString(), records.toList(), status))
 
         // Chamadas que já falharam (nome + argumentos) e o erro de cada uma.
-        val failed = mutableMapOf<String, String>()
+        val failed = st.failed
 
-        var round = 0
         while (true) {
-            val lastRound = round >= maxRounds
+            val lastRound = st.round >= maxRounds
             val sendTools = useTools && !lastRound
             val roundStart = text.length
+            val reasoningStart = reasoning.length
+            var attempt = 0
             val result = try {
-                completeCancellable(endpoint, model, messages, if (sendTools) toolsJson else null, temperature,
-                    onText = { piece ->
-                        if (text.length == roundStart && roundStart > 0 && !text.endsWith("\n")) text.append("\n\n")
-                        text.append(piece); publish()
-                    },
-                    onReasoning = { piece -> reasoning.append(piece); publish() }
-                )
+                var got: CompletionResult? = null
+                while (got == null) {
+                    try {
+                        got = completeCancellable(endpoint, model, messages, if (sendTools) toolsJson else null, temperature,
+                            onText = { piece ->
+                                if (text.length == roundStart && roundStart > 0 && !text.endsWith("\n")) text.append("\n\n")
+                                text.append(piece)
+                                if (status.isNotEmpty()) status = ""
+                                publish()
+                            },
+                            onReasoning = { piece -> reasoning.append(piece); publish() }
+                        )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // O que chegou desta rodada pela metade sai, para não aparecer duas vezes quando tentar de novo.
+                        text.setLength(roundStart); reasoning.setLength(reasoningStart)
+                        val toolsRefused = e is ApiException && sendTools && looksLikeToolsUnsupported(e) && e.code < 500
+                        if (toolsRefused || !isConnectionError(e)) throw e
+                        attempt++
+                        status = "A conexão com o provedor caiu. Tentando de novo…"
+                        publish()
+                        val again = reconnect(attempt, e) { msg -> status = msg; publish() }
+                        if (!again) { status = ""; publish(); throw e }
+                    }
+                }
+                if (status.isNotEmpty()) { status = ""; publish() }
+                got
             } catch (e: ApiException) {
                 if (sendTools && looksLikeToolsUnsupported(e)) {
                     noToolModels += modelKey
@@ -145,7 +200,7 @@ class AgentRunner(private val client: LlmClient) {
             if (result.toolCalls.isEmpty() || !sendTools) {
                 if (text.isBlank() && result.text.isBlank() && records.isNotEmpty() && !lastRound) {
                     // Modelo usou ferramentas e parou sem texto: pede o fechamento.
-                    round = maxRounds
+                    st.round = maxRounds
                     continue
                 }
                 publish()
@@ -218,7 +273,7 @@ class AgentRunner(private val client: LlmClient) {
                         .put("content", output.take(16000))
                 )
             }
-            round++
+            st.round++
         }
     }
 
@@ -244,23 +299,23 @@ class AgentRunner(private val client: LlmClient) {
         maxRounds: Int = 8
     ): Pair<Candidate, AgentProgress> {
         var lastError: Throwable? = null
-        var last: AgentProgress? = null
+        // A mesma conversa segue de um modelo para o outro: o próximo continua de onde o anterior parou,
+        // com os resultados das ferramentas, sem rodar de novo nada que já mudou alguma coisa.
+        val state = RunState(buildMessages(systemPrompt, history))
         for ((i, c) in candidates.withIndex()) {
             try {
                 val r = run(
                     c.endpoint, c.model, systemPrompt, history, tools, temperature,
-                    needsPermission, askPermission, onUpdate = { last = it; onUpdate(it) }, maxRounds = maxRounds
+                    needsPermission, askPermission, onUpdate = onUpdate, maxRounds = maxRounds, state = state
                 )
                 return c to r
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastError = e
-                val madeChange = last?.tools?.any { isChange(it.name) && it.status == "ok" } == true
                 val next = candidates.getOrNull(i + 1)
-                if (!isRetryable(e) || madeChange || next == null) throw e
+                if (!isRetryable(e) || next == null) throw e
                 onSwitch(c, next, e)
-                last = null
             }
         }
         throw lastError ?: IllegalStateException("Nenhum modelo disponível")
