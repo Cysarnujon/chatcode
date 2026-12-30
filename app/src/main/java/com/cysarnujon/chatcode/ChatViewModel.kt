@@ -464,9 +464,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         deviceVoice = deviceVoice, rate = speechRate
     )
 
-    fun setVoiceEngine(v: String) { voiceEngine = v; store.voiceEngine = v }
-    fun setGoogleVoice(v: String) { googleVoice = v; store.googleVoice = v }
-    fun setDeviceVoice(v: String) { deviceVoice = v; store.deviceVoice = v }
+    fun chooseVoiceEngine(v: String) { voiceEngine = v; store.voiceEngine = v }
+    fun chooseGoogleVoice(v: String) { googleVoice = v; store.googleVoice = v }
+    fun chooseDeviceVoice(v: String) { deviceVoice = v; store.deviceVoice = v }
     fun setRate(v: Float) { speechRate = v; store.speechRate = v }
     fun setVoiceKey(v: String?) { store.voiceKey = v; voiceKeyVersion++ }
 
@@ -477,7 +477,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         githubLogin = null
     }
 
-    fun setGithubRepo(repo: String) { githubRepo = repo.trim(); store.githubDefaultRepo = repo }
+    fun saveGithubRepo(repo: String) { githubRepo = repo.trim(); store.githubDefaultRepo = repo }
 
     suspend fun testGithub(): Result<String> = withContext(Dispatchers.IO) { github.whoAmI() }
         .also { r -> r.onSuccess { githubLogin = it } }

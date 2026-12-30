@@ -628,13 +628,13 @@ private fun VoicePage(vm: ChatViewModel, voice: VoiceOut, onBack: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
-                    selected = vm.voiceEngine == "google", onClick = { vm.setVoiceEngine("google") },
+                    selected = vm.voiceEngine == "google", onClick = { vm.chooseVoiceEngine("google") },
                     label = { Text("Vozes do Google") },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color.White, selectedLabelColor = Color.Black),
                     modifier = Modifier.testTag("motor_google")
                 )
                 FilterChip(
-                    selected = vm.voiceEngine == "aparelho", onClick = { vm.setVoiceEngine("aparelho") },
+                    selected = vm.voiceEngine == "aparelho", onClick = { vm.chooseVoiceEngine("aparelho") },
                     label = { Text("Voz do aparelho") },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color.White, selectedLabelColor = Color.Black),
                     modifier = Modifier.testTag("motor_aparelho")
@@ -678,7 +678,7 @@ private fun VoicePage(vm: ChatViewModel, voice: VoiceOut, onBack: () -> Unit) {
                 GeminiVoices.VOICES.forEach { (name, desc) ->
                     VoiceRow(
                         title = name, subtitle = desc, selected = vm.googleVoice == name, tag = "voz:$name",
-                        onSelect = { vm.setGoogleVoice(name) },
+                        onSelect = { vm.chooseGoogleVoice(name) },
                         onPreview = { voice.preview(vm.voiceSettings().copy(engine = "google", googleVoice = name)) }
                     )
                 }
@@ -686,7 +686,7 @@ private fun VoicePage(vm: ChatViewModel, voice: VoiceOut, onBack: () -> Unit) {
                 Text("Vozes do aparelho", style = MaterialTheme.typography.titleSmall)
                 VoiceRow(
                     title = "Padrão do aparelho", subtitle = "A voz em português que o celular usa", selected = vm.deviceVoice.isBlank(),
-                    tag = "voz:padrao", onSelect = { vm.setDeviceVoice("") },
+                    tag = "voz:padrao", onSelect = { vm.chooseDeviceVoice("") },
                     onPreview = { voice.preview(vm.voiceSettings().copy(engine = "aparelho", deviceVoice = "")) }
                 )
                 if (deviceVoices.isEmpty()) {
@@ -695,7 +695,7 @@ private fun VoicePage(vm: ChatViewModel, voice: VoiceOut, onBack: () -> Unit) {
                 deviceVoices.forEach { (name, label) ->
                     VoiceRow(
                         title = label, subtitle = name, selected = vm.deviceVoice == name, tag = "voz:$name",
-                        onSelect = { vm.setDeviceVoice(name) },
+                        onSelect = { vm.chooseDeviceVoice(name) },
                         onPreview = { voice.preview(vm.voiceSettings().copy(engine = "aparelho", deviceVoice = name)) }
                     )
                 }
@@ -803,7 +803,7 @@ private fun GithubPage(vm: ChatViewModel, onBack: () -> Unit) {
                 Text("Repositório padrão (opcional)", style = MaterialTheme.typography.titleSmall)
                 Text("Usado quando você não diz o repositório na conversa.", style = MaterialTheme.typography.bodySmall, color = Palette.TextMuted)
                 Field(repo, { repo = it }, "dono/nome", placeholder = "Cysarnujon/chatcode")
-                PrimaryButton("Salvar repositório") { vm.setGithubRepo(repo); vm.notice = "Repositório padrão salvo." }
+                PrimaryButton("Salvar repositório") { vm.saveGithubRepo(repo); vm.notice = "Repositório padrão salvo." }
             }
         }
     }
